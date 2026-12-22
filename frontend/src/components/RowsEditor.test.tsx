@@ -5,7 +5,15 @@ import { attributeKind, type AttributeMeta, type RowDraft } from '../types'
 import { RowsEditor } from './RowsEditor'
 
 function attribute(overrides: Partial<AttributeMeta> = {}): AttributeMeta {
-  return { name: 'Name', column: 'name', type: 0, length: null, autoNumber: false, ...overrides }
+  return {
+    name: 'Name',
+    column: 'name',
+    type: 0,
+    length: null,
+    autoNumber: false,
+    sqlType: 'varchar',
+    ...overrides,
+  }
 }
 
 interface HostProps {
@@ -119,11 +127,12 @@ describe('RowsEditor', () => {
       <Host
         attributes={[
           attribute({ name: 'Title' }),
-          attribute({ name: 'Amount', kind: 'number' }),
-          attribute({ name: 'Active', kind: 'boolean' }),
-          attribute({ name: 'Start', kind: 'date' }),
+          attribute({ name: 'Amount', sqlType: 'int' }),
+          attribute({ name: 'Active', sqlType: 'BIT' }),
+          attribute({ name: 'Start', sqlType: 'datetime2' }),
           attribute({ name: 'Colour', kind: 'enum' }),
-          attribute({ name: 'Blob', kind: 'unsupported' }),
+          attribute({ name: 'Blob', sqlType: 'varbinary' }),
+          attribute({ name: 'Flag', sqlType: 'int', kind: 'boolean' }),
         ]}
         options={{ Colour: ['Red', 'Green', 'Red'] }}
       />,
@@ -135,6 +144,8 @@ describe('RowsEditor', () => {
     expect(screen.getByLabelText('Amount row 1')).toHaveAttribute('type', 'number')
     expect(screen.getByLabelText('Start row 1')).toHaveAttribute('type', 'date')
     expect(screen.getByLabelText('Active row 1').tagName).toBe('SELECT')
+    // An explicit kind wins over what the SQL type would infer.
+    expect(screen.getByLabelText('Flag row 1').tagName).toBe('SELECT')
 
     const colour = screen.getByLabelText('Colour row 1')
     expect(colour.tagName).toBe('SELECT')
@@ -172,8 +183,18 @@ describe('RowsEditor', () => {
     expect(screen.queryByRole('button', { name: 'Add row' })).not.toBeInTheDocument()
   })
 
-  it('maps an undocumented attribute type code to text', () => {
-    expect(attributeKind(0)).toBe('text')
-    expect(attributeKind(999)).toBe('text')
+  it('derives the input kind from the SQL column type, case-insensitively', () => {
+    expect(attributeKind('NVARCHAR')).toBe('text')
+    expect(attributeKind('character varying')).toBe('text')
+    expect(attributeKind('int')).toBe('number')
+    expect(attributeKind('double precision')).toBe('number')
+    expect(attributeKind('bit')).toBe('boolean')
+    expect(attributeKind('boolean')).toBe('boolean')
+    expect(attributeKind('datetime2')).toBe('date')
+    expect(attributeKind('timestamp without time zone')).toBe('date')
+    expect(attributeKind('varbinary')).toBe('unsupported')
+    expect(attributeKind('bytea')).toBe('unsupported')
+    expect(attributeKind('')).toBe('text')
+    expect(attributeKind('something-else')).toBe('text')
   })
 })

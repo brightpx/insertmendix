@@ -37,6 +37,10 @@ function catalogFake(): FakeMendixDb {
           },
         ],
       ],
+      [
+        /FROM information_schema\.columns/,
+        [{ column_name: 'name', data_type: 'character varying' }],
+      ],
       [/FROM mendixsystem\$association/, []],
       [/FROM mendixsystem\$entityidentifier/, [{ short_id: '95', object_sequence: '3' }]],
     ]),
@@ -128,7 +132,16 @@ describe('connection and catalog API', () => {
 
     expect(res.status).toBe(200);
     expect(res.body).toEqual({
-      attributes: [{ name: 'Name', column: 'name', type: 3, length: 200, autoNumber: false }],
+      attributes: [
+        {
+          name: 'Name',
+          column: 'name',
+          type: 3,
+          length: 200,
+          autoNumber: false,
+          sqlType: 'character varying',
+        },
+      ],
       associations: [],
       shortId: '95',
       objectSequence: '3',

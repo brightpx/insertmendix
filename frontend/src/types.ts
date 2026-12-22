@@ -17,10 +17,12 @@ export interface AttributeMeta {
   type: number
   length: number | null
   autoNumber: boolean
+  /** The database column's type (INFORMATION_SCHEMA DATA_TYPE, e.g. "int"). */
+  sqlType: string
   /**
    * The kind of value the attribute holds, supplied by the caller when it knows
-   * better than the numeric code does (for example from the column's SQL type).
-   * Falls back to attributeKind(type).
+   * better than the SQL type does (an enumeration, for example, is stored as a
+   * plain varchar). Overrides the inference from sqlType.
    */
   kind?: AttributeKind
 }
@@ -31,18 +33,50 @@ export interface RowDraft {
   values: Record<string, string>
 }
 
-/**
- * Numeric Mendix attribute type code -> editor kind. Mendix does not document
- * the numbers it stores in mendixsystem$attribute.type, so none are mapped yet:
- * an unknown code is edited as text instead of being guessed. Add a code here
- * only once it has been confirmed against a real database.
- */
-const KIND_BY_TYPE: ReadonlyMap<number, AttributeKind> = new Map()
+/** SQL types whose values are true/false (SQL Server bit, PostgreSQL boolean). */
+const BOOLEAN_TYPES = new Set(['bit', 'boolean', 'bool'])
+
+/** SQL types that hold whole or fractional numbers. */
+const NUMBER_TYPES = new Set([
+  'int',
+  'integer',
+  'bigint',
+  'smallint',
+  'tinyint',
+  'decimal',
+  'numeric',
+  'float',
+  'real',
+  'double',
+  'double precision',
+])
 
 /**
- * Maps a Mendix attribute type code to the editor's input kind. Undocumented
- * codes become 'text' - the safe input, since every value can be typed as text.
+ * SQL types that hold a point in time. Matched by prefix so the driver's
+ * decorations (timestamp without time zone, datetimeoffset, ...) also count.
  */
-export function attributeKind(type: number): AttributeKind {
-  return KIND_BY_TYPE.get(type) ?? 'text'
+const DATE_PREFIXES = ['date', 'time']
+
+/** SQL types that hold text; matched by prefix (character varying, ntext, ...). */
+const TEXT_PREFIXES = ['char', 'varchar', 'nchar', 'nvarchar', 'text', 'ntext']
+
+/** SQL types the editor cannot represent: binary data (bytea is PostgreSQL's). */
+const UNSUPPORTED_TYPES = new Set(['binary', 'varbinary', 'image', 'bytea'])
+
+/**
+ * Maps the database column type to the editor's input kind. Mendix's own
+ * numeric type codes are undocumented, but the physical column type is not:
+ * INFORMATION_SCHEMA reports it for every attribute.
+ *
+ * Unknown (or empty) types become 'text' - the safe input, since every value
+ * can be typed as text - rather than hiding an attribute we do not understand.
+ */
+export function attributeKind(sqlType: string): AttributeKind {
+  const normalized = sqlType.trim().toLowerCase()
+  if (BOOLEAN_TYPES.has(normalized)) return 'boolean'
+  if (NUMBER_TYPES.has(normalized)) return 'number'
+  if (DATE_PREFIXES.some((prefix) => normalized.startsWith(prefix))) return 'date'
+  if (TEXT_PREFIXES.some((prefix) => normalized.startsWith(prefix))) return 'text'
+  if (UNSUPPORTED_TYPES.has(normalized)) return 'unsupported'
+  return 'text'
 }

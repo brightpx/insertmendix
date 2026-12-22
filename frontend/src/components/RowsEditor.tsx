@@ -25,7 +25,7 @@ function bulkCount(value: string): number {
 }
 
 function kindOf(attribute: AttributeMeta): AttributeKind {
-  return attribute.kind ?? attributeKind(attribute.type)
+  return attribute.kind ?? attributeKind(attribute.sqlType)
 }
 
 interface CellInputProps {

@@ -17,6 +17,12 @@ export interface AttributeMeta {
   type: number;
   length: number | null;
   autoNumber: boolean;
+  /**
+   * The database column's type as reported by `INFORMATION_SCHEMA.COLUMNS`
+   * (`DATA_TYPE`, e.g. `character varying`, `int`, `bit`). Empty when the
+   * metadata names a column the table does not have.
+   */
+  sqlType: string;
 }
 
 /** One association from `mendixsystem$association`. */
@@ -50,6 +56,11 @@ interface AttributeRow {
   type: number | string;
   length: number | string | null;
   is_auto_number: boolean | number;
+}
+
+interface ColumnRow {
+  column_name: string;
+  data_type: string;
 }
 
 interface AssociationRow {
@@ -114,6 +125,22 @@ ORDER BY a.attribute_name`,
     [entityName],
   );
 
+  // The physical column types live in INFORMATION_SCHEMA, not in Mendix's
+  // metadata. The entity table is found through mendixsystem$entity, so this
+  // stays one parameterized statement (the table name is never spliced in).
+  // A table name that exists in more than one schema could repeat a column;
+  // the map below keeps the last value, which is good enough for display.
+  const columnRows = await db.query<ColumnRow>(
+    `SELECT c.column_name, c.data_type
+FROM information_schema.columns c
+JOIN mendixsystem$entity e ON c.table_name = e.table_name
+WHERE e.entity_name = ${param}`,
+    [entityName],
+  );
+  const sqlTypes = new Map(
+    columnRows.map((row) => [row.column_name.toLowerCase(), row.data_type]),
+  );
+
   const associationRows = await db.query<AssociationRow>(
     `SELECT a.association_name, a.table_name, a.parent_column_name, a.child_column_name, a.storage_format
 FROM mendixsystem$association a
@@ -143,6 +170,7 @@ WHERE e.entity_name = ${param}`,
       type: Number(row.type),
       length: row.length === null ? null : Number(row.length),
       autoNumber: Boolean(row.is_auto_number),
+      sqlType: sqlTypes.get(row.column_name.toLowerCase()) ?? '',
     })),
     associations: associationRows.map((row) => ({
       name: row.association_name,

@@ -49,6 +49,14 @@ describe('metadata', () => {
           ],
         ],
         [
+          /FROM information_schema\.columns/,
+          [
+            { column_name: 'name', data_type: 'character varying' },
+            { column_name: 'number', data_type: 'bigint' },
+            { column_name: 'id', data_type: 'bigint' },
+          ],
+        ],
+        [
           /FROM mendixsystem\$association/,
           [
             {
@@ -74,8 +82,15 @@ describe('metadata', () => {
     const detail = await entityDetail(db, 'Customer');
 
     expect(detail.attributes).toEqual([
-      { name: 'Name', column: 'name', type: 3, length: 200, autoNumber: false },
-      { name: 'Number', column: 'number', type: 11, length: null, autoNumber: true },
+      {
+        name: 'Name',
+        column: 'name',
+        type: 3,
+        length: 200,
+        autoNumber: false,
+        sqlType: 'character varying',
+      },
+      { name: 'Number', column: 'number', type: 11, length: null, autoNumber: true, sqlType: 'bigint' },
     ]);
     expect(detail.associations).toEqual([
       {
@@ -93,14 +108,41 @@ describe('metadata', () => {
         childColumn: 'product_id',
       },
     ]);
-    expect(db.queries).toHaveLength(3);
+    expect(db.queries).toHaveLength(4);
     expect(db.queries.every((query) => query.params?.[0] === 'Customer')).toBe(true);
+  });
+
+  it('leaves sqlType empty when the table has no such column', async () => {
+    const db = fakeMendixDb(
+      new Map([
+        [
+          /FROM mendixsystem\$attribute/,
+          [
+            {
+              attribute_name: 'Ghost',
+              column_name: 'ghost',
+              type: 1,
+              length: null,
+              is_auto_number: false,
+            },
+          ],
+        ],
+        [/FROM information_schema\.columns/, []],
+        [/FROM mendixsystem\$association/, []],
+        [/FROM mendixsystem\$entityidentifier/, [{ short_id: '95', object_sequence: '3' }]],
+      ]),
+    );
+
+    const detail = await entityDetail(db, 'Customer');
+
+    expect(detail.attributes[0].sqlType).toBe('');
   });
 
   it('reads short id and object sequence', async () => {
     const db = fakeMendixDb(
       new Map([
         [/FROM mendixsystem\$attribute/, []],
+        [/FROM information_schema\.columns/, []],
         [/FROM mendixsystem\$association/, []],
         [/FROM mendixsystem\$entityidentifier/, [{ short_id: '95', object_sequence: '3' }]],
       ]),
@@ -116,6 +158,7 @@ describe('metadata', () => {
     const db = fakeMendixDb(
       new Map([
         [/FROM mendixsystem\$attribute/, []],
+        [/FROM information_schema\.columns/, []],
         [/FROM mendixsystem\$association/, []],
         [/FROM mendixsystem\$entityidentifier/, [{ short_id: 95, object_sequence: 3 }]],
       ]),
@@ -132,6 +175,7 @@ describe('metadata', () => {
     const db = fakeMendixDb(
       new Map([
         [/FROM mendixsystem\$attribute/, []],
+        [/FROM information_schema\.columns/, []],
         [/FROM mendixsystem\$association/, []],
         [/FROM mendixsystem\$entityidentifier/, []],
       ]),
