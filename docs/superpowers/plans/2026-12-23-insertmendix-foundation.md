@@ -13,7 +13,7 @@
 ## Global Constraints
 
 - Everything lives under `D:\insertmendix`. The tool is standalone (it never writes to `D:\createwidget`).
-- Windows 11 / PowerShell. Node 24 / npm 11. No Docker - database integration paths are tested with fakes; a real-DB smoke test is the owner's step.
+- Windows 11 / PowerShell. Node 24 / npm 11. No Docker - unit paths use fakes, and integration tests against the real SQL Server test database (`localhost:1433`, `mxloan`, credentials in the git-ignored `.env` under the unprefixed keys `host/port/database/authentication/username/password`) load it with Node's `process.loadEnvFile()` and **skip when `.env` is absent**. Integration tests are read-only against `mxloan` unless a test creates and drops its own scratch schema/table.
 - Connection credentials stay in memory: never written to disk, never logged.
 - The only Mendix-system write is `mendixsystem$entityidentifier.object_sequence` (plus the entity rows themselves); metadata reads are read-only.
 - Identifiers in generated SQL come only from metadata, never from user text; values are parameters.
@@ -29,6 +29,8 @@
 3. **Dialect quoting.** PostgreSQL `"schema"."table"` vs SQL Server `[dbo].[table]`; a value containing `]`, `'` or `%` must not break the statement (identifiers from metadata only, values parameterized).
 4. **The mxcli script is runnable.** The generated MDL must be valid for `mxcli exec` (header `mdl 1;`, `sql connect ... as source;`, `import from source query ... into Module.Entity map (...) batch N;`) and use the staging table and columns it just created.
 5. **Boolean and date mapping per dialect.** Mendix Booleans are `true/false` in PostgreSQL and `1/0` (bit) in SQL Server; a wrong mapping inserts silently wrong data.
+6. **Patch updates every reference.** Changing a row's id without rewriting one association column (column storage, junction storage, or a system FK like `property.account_id`) leaves orphaned links that the runtime resolves to nothing; the patch test must cover all three kinds and a mid-patch failure must roll everything back.
+7. **SQL patching keeps one mapping per object.** If a parent row and the child rows that reference it get different new ids, the file inserts orphans; the mapping is per distinct old id, applied everywhere it appears, and the sequence update is appended so running the file later cannot collide with the runtime.
 
 ---
 
@@ -346,7 +348,73 @@ git commit -m "feat(frontend): insert panel and README"
 
 ---
 
-### Task 11: Close-out
+### Task 11: Patch table (backend + frontend)
+
+**Files:**
+- Create: `backend/src/patch/patchTable.ts`, `backend/src/api/patchRoutes.ts`
+- Create: `frontend/src/components/PatchPanel.tsx`
+- Test: `backend/src/patch/patchTable.test.ts`, `frontend/src/components/PatchPanel.test.tsx`
+
+**Interfaces:**
+- Produces:
+  - `POST /api/patch/preview { entity }` → `200 { checked, invalid: [{ id, problems: string[], newId }] }` - read-only: decode each id, flag `wrong-short-id` / `duplicate` / `undecodable`, propose `newId` from the entity's sequence.
+  - `POST /api/patch/run { entity, confirmDatabaseName }` → `200 { patched }`; `409` when the typed name differs; all in one transaction.
+  - `patchTable(db, entity, confirmDatabaseName)`: for each invalid row update the row's `id` and every reference discovered from `mendixsystem$association` (column storage: the referencing column on the parent or child table; junction storage: both columns of the junction table), plus system references where relevant (`property.account_id`, `account_role`, `password_reset_token`, `owner_id`/`changed_by_id` when the patched entity is account-like `System.User`), then set `object_sequence` above the highest sequence in use. No row is deleted.
+
+- [ ] **Step 1: Write the failing backend tests** (fake DB):
+```ts
+it('flags wrong short ids, duplicates and undecodable ids', ...)      // preview returns exactly those rows
+it('rewrites ids and every association reference', ...)               // column-storage FK + junction table + property.account_id
+it('advances the sequence above the patched ids', ...)
+it('rolls back everything when a later update fails', ...)
+it('refuses a wrong confirmation name', ...)                           // 409
+```
+- [ ] **Step 2: Run to fail**, **Step 3: Implement** `patchTable.ts` and the routes, **Step 4: Pass and commit**
+```powershell
+git commit -m "feat(backend): patch invalid table ids and their references"
+```
+- [ ] **Step 5: Frontend** - `PatchPanel` in the entity panel: a "Patch table" button, the preview list (old id, problems, new id) and a typed-name confirmation before Execute; failing test first, then commit
+```powershell
+git commit -m "feat(frontend): patch table panel"
+```
+
+---
+
+### Task 12: Patch SQL (backend + frontend)
+
+**Files:**
+- Create: `backend/src/patch/sqlPatcher.ts`, `backend/src/api/sqlPatchRoutes.ts`
+- Create: `frontend/src/components/PatchSqlPanel.tsx`
+- Test: `backend/src/patch/sqlPatcher.test.ts`, `frontend/src/components/PatchSqlPanel.test.tsx`
+
+**Interfaces:**
+- Produces:
+  - `POST /api/sql/patch { sql }` → `200 { patchedSql, mapping: [{ entity, oldId, newId }], unparsed }` - never writes to the database.
+  - `POST /api/sql/patch/run { sql, confirmDatabaseName }` → `200 { executed }`; `409` on a wrong name; one transaction.
+  - `patchSql(db, sql)`: tokenize statement by statement (single-quoted strings with doubled quotes, numbers, NULL, booleans; anything untokenizable is passed through and counted as `unparsed`); rewrite only `INSERT INTO <known Mendix table> (<columns>) VALUES (...)`; validate the inserted row's `id` (decode, registered short_id, duplicates within the file and against existing rows in the DB); assign one new id per distinct invalid object from its entity's sequence; rewrite every reference to that object in later statements (association columns from `mendixsystem$association`, junction tables, system FKs); append `UPDATE mendixsystem$entityidentifier SET object_sequence = ...` statements for every touched entity.
+
+- [ ] **Step 1: Write the failing backend tests** (fake DB):
+```ts
+it('rewrites a parent id and the child reference to the same value', ...)
+it('keeps a valid id', ...)
+it('separates duplicate ids within the file', ...)
+it('passes unparsed statements through unchanged', ...)
+it('appends the sequence update for every touched entity', ...)
+it('never writes to the database in the preview endpoint', ...)
+it('executes in one transaction and rejects a wrong confirmation name', ...)
+```
+- [ ] **Step 2: Run to fail**, **Step 3: Implement** the tokenizer, the patcher and the routes, **Step 4: Pass and commit**
+```powershell
+git commit -m "feat(backend): patch ids inside an uploaded SQL file"
+```
+- [ ] **Step 5: Frontend** - `PatchSqlPanel`: file input, mapping preview, patched SQL preview with a download button, and an optional Execute with the typed-name confirmation; failing test first (`Execute is disabled until the name matches`), then commit
+```powershell
+git commit -m "feat(frontend): patch SQL panel"
+```
+
+---
+
+### Task 13: Close-out
 
 - [ ] **Step 1: Run all gates** and record the counts in the report.
 - [ ] **Step 2: Update the inventory of features in `README.md` (what v1 supports, what is deferred: specializations, junction associations editable, etc.) and commit**

@@ -21,7 +21,9 @@ stage them in a separate database and import them with `mxcli import from`.
    - **Direct**: build and execute the INSERTs against the Mendix database in one transaction (ids + sequence + `mxobjectversion`).
    - **Staging + mxcli**: write the rows to a staging database, then run `mxcli import from` into the Mendix app (mxcli generates ids/sequence for this path).
 6. Show the generated SQL / MDL script before anything runs; export it.
-7. Works fully offline on the owner's machine.
+7. **Patch a table** (owner request, 2026-12-23): scan an entity table for structurally invalid ids (decoded short_id differs from the entity's registered short_id, duplicate ids, out-of-range values) and repair them - assigning new ids and rewriting every association reference to the old id in the same transaction.
+8. **Patch SQL** (owner request, 2026-12-23): upload a `.sql` file of INSERT statements, validate the Mendix ids it carries against the connected database, and return a corrected file - one consistent old→new mapping per object, every reference column rewritten, and the sequence advance appended so the file is safe to run.
+9. Works fully offline on the owner's machine.
 
 ## Non-goals
 
@@ -122,7 +124,46 @@ POST /api/stage            { staging: {dialect, ...}, entity, rows } -> creates 
 POST /api/mxcli/script     { staging, entity, mendixEntity, projectPath } -> the MDL text
 POST /api/mxcli/run        same body -> runs `mxcli exec ... -p project.mpr`
 POST /api/sql/preview      { entity, rows, dialect } -> the SQL text
+POST /api/patch/preview   { entity } -> { checked, invalid: [{ id, problems[], newId }] }   // read-only
+POST /api/patch/run       { entity, confirmDatabaseName } -> { patched }                      // one transaction
+POST /api/sql/patch       { sql } -> { patchedSql, mapping: [{ entity, oldId, newId }], unparsed }  // read-only on the DB
+POST /api/sql/patch/run   { sql, confirmDatabaseName } -> { executed }                         // optional execute
 ```
+
+### Patch SQL semantics
+
+The uploaded text is tokenized statement by statement. Only `INSERT INTO <table>
+(<columns>) VALUES (...)` statements targeting a known Mendix table are rewritten;
+everything else is passed through unchanged and counted as `unparsed`.
+
+For each inserted row: the `id` column is validated like the table patch (decode,
+registered short_id, duplicates across the whole file and against rows already in
+the database). Each distinct invalid object gets one new id from its entity's
+sequence, and every later statement that references that object - association
+columns, junction tables, and the row's own id - is rewritten with the same value.
+The returned file ends with the `object_sequence` update statements so running it
+later cannot collide with the runtime.
+
+`/api/sql/patch` never writes to the database; `/api/sql/patch/run` executes the
+patched statements in one transaction after the typed database-name confirmation.
+
+### Patch table semantics
+
+For every row of the entity table: decode the id and flag it when
+`shortId != the entity's mendixsystem$entityidentifier.short_id`, when it is a
+duplicate of an earlier row, or when the value cannot be decoded at all. For each
+flagged row, allocate `newId = (short_id << 48) | (nextSequence << 7) | random`
+from the entity's sequence, then update, in one transaction:
+
+- the row's own `id`;
+- every reference discovered from `mendixsystem$association`: for column storage the
+  referencing column on the parent or child table, for junction storage both
+  columns of the junction table;
+- the known system references (`owner`, `changedBy` when the patched entity is
+  `System.User`-like, e.g. `account`).
+
+Afterwards `object_sequence` is set above the highest sequence in use. The preview
+is read-only; the run requires the typed database name. Rows are never deleted.
 
 ### Frontend
 
@@ -155,4 +196,4 @@ The design was read by a fresh builder; these are the questions it raised, settl
 5. **Target environment**: the tool does not try to detect production. Executing requires typing the database name to confirm, and the running-app warning above is always shown. The owner uses it on dev/test databases.
 6. **The preview is advisory.** Ids are recomputed from a fresh sequence read inside the insert transaction; the result panel shows exactly what was written, and the UI labels the preview as advisory.
 
-Also settled: staging is a PostgreSQL or SQL Server database the user configures (mxcli can read both); associations are editable in v1 as a target-id column per association (the id helper of the target entity can be used to fill it) - junction-table associations are displayed read-only with a note.
+Also settled: staging is a PostgreSQL or SQL Server database the user configures (mxcli can read both); the local default is the SQL Server database `insertmendix_staging` created on the owner's test instance (2026-12-23); associations are editable in v1 as a target-id column per association (the id helper of the target entity can be used to fill it) - junction-table associations are displayed read-only with a note.
