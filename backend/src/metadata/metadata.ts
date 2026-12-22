@@ -76,8 +76,11 @@ interface IdentifierRow {
   object_sequence: string | number | bigint;
 }
 
-/** 64-bit values arrive as strings from both drivers; convert them exactly. */
-function toBigInt(value: unknown, field: string): bigint {
+/**
+ * 64-bit values arrive as strings from both drivers; convert them exactly.
+ * Shared with the insert path, which reads sequences and identifiers too.
+ */
+export function toBigInt(value: unknown, field: string): bigint {
   if (typeof value === 'bigint') return value;
   if (typeof value === 'number' && Number.isSafeInteger(value)) return BigInt(value);
   if (typeof value === 'string' && /^-?\d+$/.test(value)) return BigInt(value);

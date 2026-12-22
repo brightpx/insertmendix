@@ -88,7 +88,7 @@ function sessionId(req: Request): string | undefined {
  * The session's database, or undefined after answering 409. A missing session
  * header is the same situation as a session that never connected.
  */
-function connectedDb(
+export function connectedDb(
   req: Request,
   res: Response,
   sessions: SessionStore,

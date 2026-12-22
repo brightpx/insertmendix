@@ -25,6 +25,38 @@ export function createPgPool(config: ConnectionConfig): Pool {
 }
 
 /**
+ * {@link MendixDb} bound to one checked-out client inside an open
+ * transaction. It deliberately has no pool of its own: every statement must
+ * run on the same connection or the transaction would not cover it.
+ */
+class PgTransactionMendixDb implements MendixDb {
+  readonly dialect = 'postgres' as const;
+
+  constructor(
+    private readonly client: PoolClient,
+    readonly database: string,
+  ) {}
+
+  async query<T>(sql: string, params?: unknown[]): Promise<T[]> {
+    const result = await this.client.query(sql, params);
+    return result.rows as T[];
+  }
+
+  async execute(sql: string, params?: unknown[]): Promise<number> {
+    const result = await this.client.query(sql, params);
+    return result.rowCount ?? 0;
+  }
+
+  async transaction<T>(): Promise<T> {
+    throw new Error('Nested transactions are not supported');
+  }
+
+  async close(): Promise<void> {
+    // The outer transaction owns the client; it releases it when it ends.
+  }
+}
+
+/**
  * {@link MendixDb} over the `pg` driver.
  *
  * `config.schema`, when given, becomes the connection's `search_path`, so
@@ -32,6 +64,7 @@ export function createPgPool(config: ConnectionConfig): Pool {
  */
 export class PgMendixDb implements MendixDb {
   readonly dialect = 'postgres' as const;
+  readonly database: string;
 
   private readonly pool: Pool;
   private readonly schema?: string;
@@ -41,6 +74,7 @@ export class PgMendixDb implements MendixDb {
   constructor(config: ConnectionConfig) {
     this.pool = createPgPool(config);
     this.schema = config.schema;
+    this.database = config.database;
   }
 
   async query<T>(sql: string, params?: unknown[]): Promise<T[]> {
@@ -58,6 +92,23 @@ export class PgMendixDb implements MendixDb {
     try {
       const result = await client.query(sql, params);
       return result.rowCount ?? 0;
+    } finally {
+      client.release();
+    }
+  }
+
+  async transaction<T>(work: (tx: MendixDb) => Promise<T>): Promise<T> {
+    const client = await this.client();
+    try {
+      await client.query('BEGIN');
+      const result = await work(new PgTransactionMendixDb(client, this.database));
+      await client.query('COMMIT');
+      return result;
+    } catch (error) {
+      // A failed statement may already have aborted the transaction, in which
+      // case ROLLBACK itself errors; the original error is the one that matters.
+      await client.query('ROLLBACK').catch(() => undefined);
+      throw error;
     } finally {
       client.release();
     }

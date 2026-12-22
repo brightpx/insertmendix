@@ -26,6 +26,46 @@ export function createMssqlPool(config: ConnectionConfig): sql.ConnectionPool {
   return pool;
 }
 
+/** Binds positional values as `@p1`..`@pN` on a request. */
+function bindParams(request: sql.Request, params?: unknown[]): sql.Request {
+  params?.forEach((value, index) => request.input(`p${index + 1}`, value));
+  return request;
+}
+
+/**
+ * {@link MendixDb} bound to one open SQL Server transaction. Requests must be
+ * created from the transaction, not from the pool, or they would run outside
+ * it - so this class never touches the pool.
+ */
+class MssqlTransactionMendixDb implements MendixDb {
+  readonly dialect = 'sqlserver' as const;
+  private readonly handle: sql.Transaction;
+
+  constructor(transaction: sql.Transaction, readonly database: string) {
+    this.handle = transaction;
+  }
+
+  async query<T>(sqlText: string, params?: unknown[]): Promise<T[]> {
+    const request = bindParams(new sql.Request(this.handle), params);
+    const result = await request.query(sqlText);
+    return (result.recordset ?? []) as T[];
+  }
+
+  async execute(sqlText: string, params?: unknown[]): Promise<number> {
+    const request = bindParams(new sql.Request(this.handle), params);
+    const result = await request.query(sqlText);
+    return result.rowsAffected.reduce((total, count) => total + count, 0);
+  }
+
+  async transaction<T>(): Promise<T> {
+    throw new Error('Nested transactions are not supported');
+  }
+
+  async close(): Promise<void> {
+    // The outer transaction owns the connection; it releases it when it ends.
+  }
+}
+
 /**
  * {@link MendixDb} over the `mssql` driver.
  *
@@ -36,12 +76,14 @@ export function createMssqlPool(config: ConnectionConfig): sql.ConnectionPool {
  */
 export class MssqlMendixDb implements MendixDb {
   readonly dialect = 'sqlserver' as const;
+  readonly database: string;
 
   private readonly pool: sql.ConnectionPool;
   private connecting: Promise<sql.ConnectionPool> | null = null;
 
   constructor(config: ConnectionConfig) {
     this.pool = createMssqlPool(config);
+    this.database = config.database;
   }
 
   async query<T>(sqlText: string, params?: unknown[]): Promise<T[]> {
@@ -56,6 +98,22 @@ export class MssqlMendixDb implements MendixDb {
     return result.rowsAffected.reduce((total, count) => total + count, 0);
   }
 
+  async transaction<T>(work: (tx: MendixDb) => Promise<T>): Promise<T> {
+    const pool = await this.connect();
+    const transaction = new sql.Transaction(pool);
+    await transaction.begin();
+    try {
+      const result = await work(new MssqlTransactionMendixDb(transaction, this.database));
+      await transaction.commit();
+      return result;
+    } catch (error) {
+      // A failed statement may already have aborted the transaction, in which
+      // case ROLLBACK itself errors; the original error is the one that matters.
+      await transaction.rollback().catch(() => undefined);
+      throw error;
+    }
+  }
+
   async close(): Promise<void> {
     // mssql refuses to close a pool mid-connect; let the attempt settle first.
     if (this.connecting !== null) {
@@ -64,8 +122,8 @@ export class MssqlMendixDb implements MendixDb {
     await this.pool.close();
   }
 
-  /** Connects the pool once, then builds a request with bound parameters. */
-  private async request(params?: unknown[]): Promise<sql.Request> {
+  /** Connects the pool once, retrying after a failed attempt. */
+  private async connect(): Promise<sql.ConnectionPool> {
     if (this.connecting === null) {
       this.connecting = this.pool.connect();
       // A failed connect must be retried by the next call, not cached.
@@ -73,9 +131,12 @@ export class MssqlMendixDb implements MendixDb {
         this.connecting = null;
       });
     }
-    const pool = await this.connecting;
-    const request = pool.request();
-    params?.forEach((value, index) => request.input(`p${index + 1}`, value));
-    return request;
+    return this.connecting;
+  }
+
+  /** Builds a request with bound parameters on a pooled connection. */
+  private async request(params?: unknown[]): Promise<sql.Request> {
+    const pool = await this.connect();
+    return bindParams(pool.request(), params);
   }
 }

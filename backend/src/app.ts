@@ -1,5 +1,6 @@
 import express from 'express';
 import { createConnectionRouter, type ConnectFactory } from './api/connectionRoutes';
+import { createInsertRouter } from './api/insertRoutes';
 import { SessionStore } from './api/sessionStore';
 import type { MendixDb } from './db/MendixDb';
 import { MssqlMendixDb } from './db/MssqlMendixDb';
@@ -34,13 +35,17 @@ export function createApp(options: AppOptions = {}): express.Express {
   const app = express();
   app.use(express.json());
   app.get('/api/health', (_req, res) => res.json({ status: 'UP' }));
+  // One session store shared by every route: connecting in one router is what
+  // lets the others see the same database.
+  const sessions = new SessionStore();
   app.use(
     '/api',
     createConnectionRouter({
       connect: options.connect ?? connectToMendixDb,
-      sessions: new SessionStore(),
+      sessions,
     }),
   );
+  app.use('/api', createInsertRouter({ sessions }));
   // Last resort: a JSON error instead of Express's HTML page with a stack.
   app.use(
     (error: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
