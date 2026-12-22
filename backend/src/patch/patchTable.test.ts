@@ -225,6 +225,15 @@ describe('patchTable', () => {
     expect(db.committedQueries).toEqual([]);
   });
 
+  it('refuses to run over an id that is not a number', async () => {
+    const db = patchFake({ tableRows: [{ id: 'garbage' }] });
+
+    await expect(patchTable(db, 'Customer', 'test')).rejects.toThrow(/garbage/);
+
+    expect(db.transactionLog).toEqual(['begin', 'rollback']);
+    expect(matching(db, /SET \[id\]/)).toEqual([]);
+  });
+
   it('refuses a wrong confirmation name', async () => {
     const db = patchFake({ database: 'mendix' });
 

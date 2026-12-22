@@ -444,9 +444,14 @@ export async function patchTable(
     let sequence = target.objectSequence;
     let patched = 0;
     for (const row of rows) {
-      // A non-numeric value cannot be addressed by a WHERE clause, so it is
-      // reported by the preview but never written.
-      if (row.problems.length === 0 || row.value === null || row.unsigned === null) continue;
+      if (row.problems.length === 0) continue;
+      if (row.value === null || row.unsigned === null) {
+        // A non-numeric value cannot be addressed by a WHERE clause: stopping
+        // is honest, patching the rest around it would look like a full repair.
+        throw new PatchRequestError(
+          `Row id "${row.raw}" is not a number: it cannot be patched automatically`,
+        );
+      }
 
       const newId = allocateId(target.shortId, sequence, random);
       sequence += 1n;
