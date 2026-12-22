@@ -1,0 +1,19 @@
+{
+  "name": "insertmendix",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Local web app for generating Mendix object ids and inserting data into a Mendix database",
+  "workspaces": [
+    "backend",
+    "frontend"
+  ],
+  "scripts": {
+    "dev": "concurrently -n backend,frontend -c blue,magenta \"npm run dev --workspace backend\" \"npm run dev --workspace frontend\"",
+    "test": "npm run test --workspaces --if-present",
+    "build": "npm run build --workspaces --if-present"
+  },
+  "license": "UNLICENSED",
+  "devDependencies": {
+    "concurrently": "^10.1.0"
+  }
+}
