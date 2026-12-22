@@ -63,6 +63,21 @@ every reference to them (association columns, junction tables and the system
 account columns for account-like entities) in one transaction, and leaves
 `object_sequence` above the highest sequence in use. No row is deleted.
 
+**Stop the Mendix app before patching** - the runtime allocates ids from the same
+`object_sequence`.
+
+**Foreign keys limit what can be patched.** Mendix creates foreign-key constraints
+between association columns and entity ids. A patch needs an intermediate state SQL
+Server rejects: the old id cannot disappear while children still reference it, and
+children cannot point at the new id before it exists. Patching an id that a foreign
+key references therefore fails with a "referenced by a foreign key" message and the
+whole patch is rolled back - nothing is half-written. Temporarily disabling
+constraints is deliberately not done.
+
+Entities that are specializations, or that have specializations, are refused: their
+ids are shared across the inheritance chain's references, which a single entity's
+patch cannot rewrite safely.
+
 ## Scripts
 
 | Command | What it does |

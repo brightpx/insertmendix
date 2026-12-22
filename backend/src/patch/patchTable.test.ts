@@ -1,6 +1,7 @@
 import request from 'supertest';
 import { describe, expect, it } from 'vitest';
 import { createApp } from '../app';
+import type { MendixDb } from '../db/MendixDb';
 import { fakeMendixDb, type FakeMendixDb, type SqlPattern } from '../db/fakeMendixDb';
 import { encodeId } from '../ids/mendixId';
 import { patchTable, previewPatch } from './patchTable';
@@ -41,6 +42,8 @@ interface PatchFakeOptions {
   associations?: unknown[];
   /** What INFORMATION_SCHEMA reports for the system account columns. */
   systemColumns?: unknown[];
+  /** Entities specializing the patched one (the base-with-children guard). */
+  specializations?: unknown[];
 }
 
 /**
@@ -53,6 +56,8 @@ function patchFake(options: PatchFakeOptions = {}): FakeMendixDb {
   const tablePattern = new RegExp(`FROM \\[${table.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\]$`);
   return fakeMendixDb(
     new Map<SqlPattern, unknown[]>([
+      // More specific than the entity lookup below, so it must come first.
+      [/superentity_id = @p1/, options.specializations ?? []],
       [/FROM mendixsystem\$entity\b/, [entity]],
       [
         /FROM mendixsystem\$entityidentifier/,
@@ -79,6 +84,30 @@ function matching(db: FakeMendixDb, pattern: RegExp) {
   return db.queries.filter((query) => pattern.test(query.sql));
 }
 
+/**
+ * The fake, but its row id update fails the way SQL Server does when a
+ * foreign key still references the id.
+ */
+function failingForeignKey(inner: FakeMendixDb): MendixDb {
+  const wrap = (db: MendixDb): MendixDb => ({
+    dialect: db.dialect,
+    database: db.database,
+    query: <T>(sql: string, params?: unknown[]) => db.query<T>(sql, params),
+    execute: (sql, params) => {
+      if (/UPDATE TOP \(1\)/.test(sql)) {
+        throw Object.assign(
+          new Error('The UPDATE statement conflicted with the REFERENCE constraint "frn_x"'),
+          { number: 547 },
+        );
+      }
+      return db.execute(sql, params);
+    },
+    transaction: <T>(work: (tx: MendixDb) => Promise<T>) => db.transaction((tx) => work(wrap(tx))),
+    close: () => db.close(),
+  });
+  return wrap(inner);
+}
+
 describe('patchTable', () => {
   it('flags wrong short ids, duplicates and undecodable ids', async () => {
     const valid = encodeId(95n, 5n, 1n);
@@ -98,7 +127,8 @@ describe('patchTable', () => {
     expect(preview.invalid).toEqual([
       { id: wrong.toString(), problems: ['wrong-short-id'], newId: encodeId(95n, 10n, 1n) },
       { id: valid.toString(), problems: ['duplicate'], newId: encodeId(95n, 11n, 1n) },
-      { id: 'garbage', problems: ['undecodable'], newId: encodeId(95n, 12n, 1n) },
+      // Not a number: the run refuses it, so no id is proposed.
+      { id: 'garbage', problems: ['undecodable'], newId: null },
     ]);
     // The preview is read-only.
     expect(db.queries.some((query) => query.sql.startsWith('UPDATE'))).toBe(false);
@@ -184,8 +214,62 @@ describe('patchTable', () => {
     ]);
   });
 
+  it('refuses to patch a base entity that has specializations', async () => {
+    // A base's ids include its specializations' ids in references typed to the
+    // base, which patching the base's own table would rewrite blindly.
+    const db = patchFake({ specializations: [{ entity_name: 'VIPCustomer' }] });
+
+    await expect(previewPatch(db, 'Customer')).rejects.toThrow(/VIPCustomer/);
+    await expect(patchTable(db, 'Customer', 'test')).rejects.toThrow(/VIPCustomer/);
+
+    expect(db.transactionLog).toEqual(['begin', 'rollback']);
+  });
+
+  it('rewrites references when every copy of a duplicated id moves', async () => {
+    // Two rows share an id whose short id is wrong: both are flagged and both
+    // move, so the references must follow the last one instead of dangling.
+    const shared = encodeId(96n, 5n, 1n);
+    const db = patchFake({
+      tableRows: [{ id: shared.toString() }, { id: shared.toString() }],
+      associations: [
+        {
+          association_name: 'Order_Customer',
+          table_name: 'order',
+          parent_entity_id: 'order-guid',
+          child_entity_id: 'entity-guid',
+          parent_column_name: 'id',
+          child_column_name: 'customer_id',
+          storage_format: 1,
+        },
+      ],
+    });
+
+    await patchTable(db, 'Customer', 'test', { random: () => 1n });
+
+    expect(matching(db, /UPDATE TOP \(1\) \[customer\] SET \[id\]/)).toHaveLength(2);
+    const referenceUpdates = matching(db, /UPDATE \[order\] SET \[customer_id\]/);
+    expect(referenceUpdates).toHaveLength(1);
+    // The second copy got sequence 11; the references end on it.
+    expect(referenceUpdates[0]?.params).toEqual([
+      encodeId(95n, 11n, 1n).toString(),
+      shared.toString(),
+    ]);
+  });
+
+  it('reports a foreign key conflict as a clear error and rolls back', async () => {
+    const inner = patchFake({ tableRows: [{ id: encodeId(96n, 3n, 2n).toString() }] });
+
+    await expect(patchTable(failingForeignKey(inner), 'Customer', 'test')).rejects.toMatchObject({
+      status: 409,
+      message: expect.stringMatching(/foreign key/i),
+    });
+
+    expect(inner.transactionLog).toEqual(['begin', 'rollback']);
+  });
+
   it('advances the sequence above the patched ids', async () => {
-    // The table already uses sequence 50 while the registered sequence is 10.
+    // The table already uses sequence 50 while the registered sequence is 10:
+    // allocation must start above both, and the sequence ends above the new ids.
     const db = patchFake({
       tableRows: [
         { id: encodeId(95n, 50n, 1n).toString() },
@@ -195,8 +279,10 @@ describe('patchTable', () => {
 
     await patchTable(db, 'Customer', 'test', { random: () => 1n });
 
+    const rowUpdate = matching(db, /UPDATE TOP \(1\) \[customer\] SET \[id\]/)[0];
+    expect(rowUpdate?.params[0]).toBe(encodeId(95n, 51n, 1n).toString());
     const sequenceUpdate = matching(db, /UPDATE mendixsystem\$entityidentifier SET object_sequence/)[0];
-    expect(sequenceUpdate?.params).toEqual(['51', 'entity-guid']);
+    expect(sequenceUpdate?.params).toEqual(['52', 'entity-guid']);
   });
 
   it('leaves the sequence alone when there is nothing to patch', async () => {

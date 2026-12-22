@@ -60,6 +60,10 @@ function metadataOverlay(
     dialect: db.dialect,
     database: db.database,
     query: <T>(sql: string, params?: unknown[]): Promise<T[]> => {
+      if (/superentity_id = @p1/.test(sql)) {
+        // The scratch entity has no specializations.
+        return Promise.resolve([] as T[]);
+      }
       if (/FROM mendixsystem\$entity\b/.test(sql)) {
         return Promise.resolve([metadata.entity] as T[]);
       }
@@ -96,23 +100,30 @@ describe.skipIf(envFile === undefined)('patchTable (integration)', () => {
   afterAll(() => db.close());
 
   it('previews a real entity without writing', async () => {
+    // System.Language is small and has no specializations, so it is patchable.
     const identifier = await db.query<{ short_id: number }>(
       `SELECT i.short_id
 FROM mendixsystem$entityidentifier i
 JOIN mendixsystem$entity e ON i.id = e.id
 WHERE e.entity_name = @p1`,
-      ['System.User'],
+      ['System.Language'],
     );
     const shortId = BigInt(identifier[0]!.short_id);
 
-    const preview = await previewPatch(db, 'System.User');
+    const preview = await previewPatch(db, 'System.Language');
 
     expect(preview.checked).toBeGreaterThan(0);
     // Whatever the data holds, every proposed id is a valid id for the entity.
     for (const row of preview.invalid) {
-      expect(decodeId(row.newId).shortId).toBe(shortId);
+      expect(row.newId).not.toBeNull();
+      expect(decodeId(row.newId!).shortId).toBe(shortId);
       expect(row.problems.length).toBeGreaterThan(0);
     }
+  });
+
+  it('refuses a base entity that has specializations', async () => {
+    // System.User is the base of OrgUnit.User: its references span both.
+    await expect(previewPatch(db, 'System.User')).rejects.toThrow(/specialization/i);
   });
 
   it('rolls back the row and reference updates when the sequence update fails', async () => {

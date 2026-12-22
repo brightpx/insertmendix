@@ -17,8 +17,11 @@ export interface InvalidId {
   /** The stored id as text - the raw value when it is not an id at all. */
   id: string;
   problems: PatchProblem[];
-  /** The valid Mendix id the patch proposes for this row. */
-  newId: bigint;
+  /**
+   * The valid Mendix id the patch proposes for this row, or null when the
+   * stored value is not a number - the run refuses those instead of guessing.
+   */
+  newId: bigint | null;
 }
 
 /** The read-only scan behind the patch: how many rows, which are invalid. */
@@ -116,6 +119,15 @@ function randomSuffix(): bigint {
   return BigInt(Math.floor(Math.random() * 128));
 }
 
+/**
+ * The sequence a patch allocates from: above both the registered sequence and
+ * every sequence already in use, so a stale registration cannot hand out an id
+ * that collides with an existing object.
+ */
+function allocationStart(objectSequence: bigint, highest: bigint): bigint {
+  return highest + 1n > objectSequence ? highest + 1n : objectSequence;
+}
+
 /** Allocates one id from the sequence, as a `PatchRequestError` on overflow. */
 function allocateId(shortId: bigint, sequence: bigint, random: () => bigint): bigint {
   try {
@@ -145,10 +157,27 @@ WHERE entity_name = ${param}`,
     throw new PatchRequestError(`Unknown entity "${entityName}"`, 404);
   }
   if (entity.superentity_id !== null && entity.superentity_id !== undefined) {
-    // A specialization shares its parent's table; patching it would rewrite
-    // the ids of the other types stored in the same table.
+    // A specialization's ids are also stored, as the base entity, in references
+    // typed to its ancestors - which association discovery for the
+    // specialization alone would not find. Refuse rather than half-patch.
     throw new PatchRequestError(
       `Entity "${entityName}" is a specialization; patching it is not supported`,
+    );
+  }
+
+  // The same holds the other way round: a base entity's ids include its
+  // specializations' ids in references typed to the base.
+  const specializationRows = await db.query<{ entity_name: string }>(
+    `SELECT entity_name
+FROM mendixsystem$entity
+WHERE superentity_id = ${param}`,
+    [entity.id],
+  );
+  if (specializationRows.length > 0) {
+    throw new PatchRequestError(
+      `Entity "${entityName}" has specializations (${specializationRows
+        .map((row) => row.entity_name)
+        .join(', ')}); patching it is not supported`,
     );
   }
 
@@ -385,28 +414,51 @@ export async function previewPatch(
   const rows = classify(await readIds(db, target.table), target.shortId);
   const random = options.random ?? randomSuffix;
 
-  let sequence = target.objectSequence;
+  let sequence = allocationStart(target.objectSequence, highestSequence(rows, target.shortId));
   const invalid: InvalidId[] = [];
   for (const row of rows) {
     if (row.problems.length === 0) continue;
-    invalid.push({ id: row.raw, problems: row.problems, newId: allocateId(target.shortId, sequence, random) });
+    if (row.value === null || row.unsigned === null) {
+      // The run refuses these: proposing an id would promise a repair it cannot do.
+      invalid.push({ id: row.raw, problems: row.problems, newId: null });
+      continue;
+    }
+    invalid.push({
+      id: row.raw,
+      problems: row.problems,
+      newId: allocateId(target.shortId, sequence, random),
+    });
     sequence += 1n;
   }
   return { checked: rows.length, invalid };
 }
 
+/** Whether a database error is a foreign-key conflict (SQL Server 547, PostgreSQL 23503). */
+function isForeignKeyViolation(error: unknown): boolean {
+  if (typeof error !== 'object' || error === null) return false;
+  const { number, code, message } = error as {
+    number?: unknown;
+    code?: unknown;
+    message?: unknown;
+  };
+  if (number === 547) return true;
+  if (code === '23503') return true;
+  return typeof message === 'string' && /REFERENCE constraint|FOREIGN KEY constraint/i.test(message);
+}
+
 /**
  * Repairs the invalid ids of one entity table in a single transaction:
  *
- * - every flagged row gets a fresh id from the entity's sequence;
+ * - every flagged row gets a fresh id from the entity's sequence (allocated
+ *   above every sequence already in use);
  * - every reference to a rewritten id (association columns, junction tables,
  *   and the system account columns for account-like entities) is rewritten
- *   too - except for duplicated ids, where one row keeps the old id and its
- *   references must keep pointing at it;
+ *   too, once the last copy of the old id has moved;
  * - `object_sequence` is left above the highest sequence in use.
  *
  * The caller must type the connected database's name: this rewrites data in
- * place. Nothing is deleted, and any failure rolls the whole patch back.
+ * place. Nothing is deleted, and any failure rolls the whole patch back - a
+ * foreign-key conflict is reported as such instead of as a driver error.
  *
  * The Mendix application should be stopped: its runtime allocates ids from
  * the same sequence.
@@ -425,64 +477,79 @@ export async function patchTable(
   }
   const random = options.random ?? randomSuffix;
 
-  return db.transaction(async (tx) => {
-    const target = await readTarget(tx, entityName);
-    const rows = classify(await readIds(tx, target.table), target.shortId);
+  try {
+    return await db.transaction(async (tx) => {
+      const target = await readTarget(tx, entityName);
+      const rows = classify(await readIds(tx, target.table), target.shortId);
 
-    // An id that occurs more than once keeps one row: rewriting its references
-    // would detach them from the row that keeps it.
-    const occurrences = new Map<bigint, number>();
-    for (const row of rows) {
-      if (row.unsigned !== null) occurrences.set(row.unsigned, (occurrences.get(row.unsigned) ?? 0) + 1);
-    }
+      // Nothing invalid: not a single write.
+      if (rows.every((row) => row.problems.length === 0)) {
+        return { patched: 0 };
+      }
 
-    const references = await readReferenceColumns(tx, target);
-    const systemReferences = isAccountLike(entityName)
-      ? await readSystemAccountColumns(tx)
-      : [];
+      // How many rows still hold each old id. References are rewritten when the
+      // last copy moves: while a copy remains, its references belong to it.
+      const remaining = new Map<bigint, number>();
+      for (const row of rows) {
+        if (row.unsigned !== null) {
+          remaining.set(row.unsigned, (remaining.get(row.unsigned) ?? 0) + 1);
+        }
+      }
 
-    let sequence = target.objectSequence;
-    let patched = 0;
-    for (const row of rows) {
-      if (row.problems.length === 0) continue;
-      if (row.value === null || row.unsigned === null) {
-        // A non-numeric value cannot be addressed by a WHERE clause: stopping
-        // is honest, patching the rest around it would look like a full repair.
-        throw new PatchRequestError(
-          `Row id "${row.raw}" is not a number: it cannot be patched automatically`,
+      const references = await readReferenceColumns(tx, target);
+      const systemReferences = isAccountLike(entityName)
+        ? await readSystemAccountColumns(tx)
+        : [];
+
+      let sequence = allocationStart(target.objectSequence, highestSequence(rows, target.shortId));
+      let patched = 0;
+      for (const row of rows) {
+        if (row.problems.length === 0) continue;
+        if (row.value === null || row.unsigned === null) {
+          // A non-numeric value cannot be addressed by a WHERE clause: stopping
+          // is honest, patching the rest around it would look like a full repair.
+          throw new PatchRequestError(
+            `Row id "${row.raw}" is not a number: it cannot be patched automatically`,
+          );
+        }
+
+        const newId = allocateId(target.shortId, sequence, random);
+        sequence += 1n;
+
+        const newStored = toStored(newId);
+        const rowStatement = rowIdStatement(tx.dialect, target.table, newStored, row.value);
+        await tx.execute(rowStatement.sql, rowStatement.params);
+
+        const left = (remaining.get(row.unsigned) ?? 1) - 1;
+        remaining.set(row.unsigned, left);
+        if (left === 0) {
+          for (const reference of [...references, ...systemReferences]) {
+            const statement = referenceStatement(tx.dialect, reference, newStored, row.value);
+            await tx.execute(statement.sql, statement.params);
+          }
+        }
+        patched += 1;
+      }
+
+      // Above every id in use - including ids that were already above the
+      // registered sequence - and above the ones just allocated.
+      if (sequence > target.objectSequence) {
+        const param = (index: number) => placeholder(tx.dialect, index);
+        await tx.execute(
+          `UPDATE mendixsystem$entityidentifier SET object_sequence = ${param(1)} WHERE id = ${param(2)}`,
+          [sequence.toString(), target.identifierId],
         );
       }
 
-      const newId = allocateId(target.shortId, sequence, random);
-      sequence += 1n;
-
-      const newStored = toStored(newId);
-      const rowStatement = rowIdStatement(tx.dialect, target.table, newStored, row.value);
-      await tx.execute(rowStatement.sql, rowStatement.params);
-
-      if ((occurrences.get(row.unsigned) ?? 0) === 1) {
-        for (const reference of [...references, ...systemReferences]) {
-          const statement = referenceStatement(tx.dialect, reference, newStored, row.value);
-          await tx.execute(statement.sql, statement.params);
-        }
-      }
-      patched += 1;
-    }
-
-    // The sequence must stay above every id the table can still hand out -
-    // including ids that were already above the registered sequence.
-    const highest = highestSequence(rows, target.shortId);
-    let next = target.objectSequence;
-    if (highest + 1n > next) next = highest + 1n;
-    if (sequence > next) next = sequence;
-    if (next > target.objectSequence) {
-      const param = (index: number) => placeholder(tx.dialect, index);
-      await tx.execute(
-        `UPDATE mendixsystem$entityidentifier SET object_sequence = ${param(1)} WHERE id = ${param(2)}`,
-        [next.toString(), target.identifierId],
+      return { patched };
+    });
+  } catch (error) {
+    if (isForeignKeyViolation(error)) {
+      throw new PatchRequestError(
+        'This id is referenced by a foreign key: the patch was rolled back',
+        409,
       );
     }
-
-    return { patched };
-  });
+    throw error;
+  }
 }

@@ -55,7 +55,7 @@ export function createPatchRouter({ sessions }: PatchRouterOptions): Router {
           id: row.id,
           problems: row.problems,
           // JSON has no bigint: 64-bit ids go out as strings so no digit is lost.
-          newId: row.newId.toString(),
+          newId: row.newId === null ? null : row.newId.toString(),
         })),
       });
     } catch (error) {
