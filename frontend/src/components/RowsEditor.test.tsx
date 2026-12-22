@@ -1,0 +1,179 @@
+import { fireEvent, render, screen, within } from '@testing-library/react'
+import { useState } from 'react'
+import { describe, expect, it, vi } from 'vitest'
+import { attributeKind, type AttributeMeta, type RowDraft } from '../types'
+import { RowsEditor } from './RowsEditor'
+
+function attribute(overrides: Partial<AttributeMeta> = {}): AttributeMeta {
+  return { name: 'Name', column: 'name', type: 0, length: null, autoNumber: false, ...overrides }
+}
+
+interface HostProps {
+  attributes: AttributeMeta[]
+  options?: Record<string, string[]>
+  onRows?: (rows: RowDraft[]) => void
+}
+
+/** RowsEditor is controlled: the host keeps the rows so every edit round-trips. */
+function Host({ attributes, options, onRows }: HostProps) {
+  const [rows, setRows] = useState<RowDraft[]>([])
+  return (
+    <RowsEditor
+      attributes={attributes}
+      options={options}
+      rows={rows}
+      onChange={(next) => {
+        setRows(next)
+        onRows?.(next)
+      }}
+    />
+  )
+}
+
+/** The rows the component last reported. */
+function lastRows(onRows: ReturnType<typeof vi.fn>): RowDraft[] {
+  return onRows.mock.calls.at(-1)?.[0] as RowDraft[]
+}
+
+describe('RowsEditor', () => {
+  it('adds one empty row with a fresh key', () => {
+    const onRows = vi.fn()
+    render(<Host attributes={[attribute()]} onRows={onRows} />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add row' }))
+
+    const rows = lastRows(onRows)
+    expect(rows).toHaveLength(1)
+    expect(rows[0].values).toEqual({})
+    expect(rows[0].key).toMatch(/^[0-9a-f-]{36}$/)
+    expect(screen.getByLabelText('Name row 1')).toBeInTheDocument()
+  })
+
+  it('adds five empty rows from the bulk input, each with its own key', () => {
+    const onRows = vi.fn()
+    render(<Host attributes={[attribute()]} onRows={onRows} />)
+
+    fireEvent.change(screen.getByLabelText('Empty rows to add'), { target: { value: '5' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Add empty rows' }))
+
+    const rows = lastRows(onRows)
+    expect(rows).toHaveLength(5)
+    expect(new Set(rows.map((row) => row.key)).size).toBe(5)
+    expect(rows.every((row) => Object.keys(row.values).length === 0)).toBe(true)
+    expect(screen.getByLabelText('Name row 5')).toBeInTheDocument()
+  })
+
+  it('defaults the bulk input to one and clamps it to 1..1000', () => {
+    const onRows = vi.fn()
+    render(<Host attributes={[attribute()]} onRows={onRows} />)
+
+    const bulk = screen.getByLabelText('Empty rows to add')
+    expect(bulk).toHaveValue(1)
+    expect(bulk).toHaveAttribute('min', '1')
+    expect(bulk).toHaveAttribute('max', '1000')
+
+    fireEvent.change(bulk, { target: { value: '0' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Add empty rows' }))
+    expect(lastRows(onRows)).toHaveLength(1)
+
+    fireEvent.change(bulk, { target: { value: '1001' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Add empty rows' }))
+    expect(lastRows(onRows)).toHaveLength(1 + 1000)
+  })
+
+  it('deletes the chosen row and keeps the others in order', () => {
+    const onRows = vi.fn()
+    render(<Host attributes={[attribute()]} onRows={onRows} />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add empty rows' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Add empty rows' }))
+    const before = lastRows(onRows)
+    expect(before).toHaveLength(2)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Delete row 1' }))
+
+    const after = lastRows(onRows)
+    expect(after.map((row) => row.key)).toEqual([before[1].key])
+  })
+
+  it('reports an edited cell with the row key, without reordering or re-keying', () => {
+    const onRows = vi.fn()
+    render(<Host attributes={[attribute(), attribute({ name: 'Age', column: 'age', kind: 'number' })]} onRows={onRows} />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add empty rows' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Add empty rows' }))
+    const before = lastRows(onRows)
+
+    fireEvent.change(screen.getByLabelText('Name row 2'), { target: { value: 'Alice' } })
+
+    const after = lastRows(onRows)
+    expect(after.map((row) => row.key)).toEqual(before.map((row) => row.key))
+    expect(after[0].values).toEqual({})
+    expect(after[1].values).toEqual({ Name: 'Alice' })
+    // The rows handed in earlier are never mutated.
+    expect(before[1].values).toEqual({})
+  })
+
+  it('renders the input that matches each attribute kind', () => {
+    render(
+      <Host
+        attributes={[
+          attribute({ name: 'Title' }),
+          attribute({ name: 'Amount', kind: 'number' }),
+          attribute({ name: 'Active', kind: 'boolean' }),
+          attribute({ name: 'Start', kind: 'date' }),
+          attribute({ name: 'Colour', kind: 'enum' }),
+          attribute({ name: 'Blob', kind: 'unsupported' }),
+        ]}
+        options={{ Colour: ['Red', 'Green', 'Red'] }}
+      />,
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add row' }))
+
+    expect(screen.getByLabelText('Title row 1')).toHaveAttribute('type', 'text')
+    expect(screen.getByLabelText('Amount row 1')).toHaveAttribute('type', 'number')
+    expect(screen.getByLabelText('Start row 1')).toHaveAttribute('type', 'date')
+    expect(screen.getByLabelText('Active row 1').tagName).toBe('SELECT')
+
+    const colour = screen.getByLabelText('Colour row 1')
+    expect(colour.tagName).toBe('SELECT')
+    expect(within(colour).getAllByRole('option').map((option) => option.textContent)).toEqual([
+      '(not set)',
+      'Red',
+      'Green',
+    ])
+
+    expect(screen.getByLabelText('Blob row 1')).toBeDisabled()
+  })
+
+  it('falls back to free text for an enumeration without known values', () => {
+    render(<Host attributes={[attribute({ name: 'Colour', kind: 'enum' })]} />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add row' }))
+
+    expect(screen.getByLabelText('Colour row 1').tagName).toBe('INPUT')
+  })
+
+  it('reports a boolean choice as its string value', () => {
+    const onRows = vi.fn()
+    render(<Host attributes={[attribute({ name: 'Active', kind: 'boolean' })]} onRows={onRows} />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add row' }))
+    fireEvent.change(screen.getByLabelText('Active row 1'), { target: { value: 'true' } })
+
+    expect(lastRows(onRows)[0].values).toEqual({ Active: 'true' })
+  })
+
+  it('asks for an entity when there are no attributes', () => {
+    render(<Host attributes={[]} />)
+
+    expect(screen.getByText('Select an entity to edit its rows.')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Add row' })).not.toBeInTheDocument()
+  })
+
+  it('maps an undocumented attribute type code to text', () => {
+    expect(attributeKind(0)).toBe('text')
+    expect(attributeKind(999)).toBe('text')
+  })
+})

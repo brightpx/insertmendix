@@ -74,3 +74,45 @@
   font: inherit;
   padding: 6px 8px;
 }
+
+.rows-table {
+  border-collapse: collapse;
+  width: 100%;
+}
+
+.rows-table th,
+.rows-table td {
+  border-bottom: 1px solid var(--border);
+  padding: 6px 8px 6px 0;
+  text-align: left;
+  vertical-align: top;
+}
+
+.rows-table input,
+.rows-table select {
+  font: inherit;
+  padding: 4px 6px;
+  max-width: 180px;
+}
+
+.rows-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.rows-actions button {
+  font: inherit;
+  padding: 6px 16px;
+}
+
+.rows-actions input {
+  font: inherit;
+  padding: 6px 8px;
+  width: 90px;
+}
+
+.rows-hint {
+  margin: 0;
+}
