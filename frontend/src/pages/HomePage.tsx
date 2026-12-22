@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { getEntity, type ConnectionRequest } from '../api/client'
 import { ConnectionPanel } from '../components/ConnectionPanel'
 import { InsertPanel } from '../components/InsertPanel'
+import { PatchPanel } from '../components/PatchPanel'
 import { RowsEditor } from '../components/RowsEditor'
 import type { AttributeMeta, RowDraft } from '../types'
 
@@ -91,6 +92,7 @@ export function HomePage() {
             databaseName={databaseName}
             systemUserId={systemUserId}
           />
+          <PatchPanel entity={selectedEntity} databaseName={databaseName} />
         </>
       )}
     </main>

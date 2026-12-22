@@ -1,0 +1,168 @@
+import { useId, useState } from 'react'
+import {
+  previewPatch,
+  runPatch,
+  type PatchPreview,
+  type PatchResult,
+} from '../api/client'
+
+export interface PatchPanelProps {
+  /** The selected entity's name. */
+  entity: string
+  /** The connected database's name: a patch requires typing it. */
+  databaseName: string
+}
+
+/**
+ * The scan of one entity and what came of it. It is only shown while its
+ * entity is still selected, so a preview can never act on another entity.
+ */
+interface ScanState {
+  entity: string
+  preview: PatchPreview | null
+  result: PatchResult | null
+  error: string
+}
+
+/** One error as text, whatever was thrown. */
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
+}
+
+/**
+ * The patch panel: scans the selected entity's table for structurally invalid
+ * Mendix ids and repairs them - and every reference to them - after the
+ * connected database's name is typed in confirmation.
+ *
+ * The preview is read-only; the patch itself runs in one transaction on the
+ * backend. Nothing here holds connection details.
+ */
+export function PatchPanel({ entity, databaseName }: PatchPanelProps) {
+  const headingId = useId()
+  const confirmFieldId = useId()
+
+  const [scan, setScan] = useState<ScanState | null>(null)
+  const [previewing, setPreviewing] = useState(false)
+  const [confirmName, setConfirmName] = useState('')
+  const [executing, setExecuting] = useState(false)
+
+  const current = scan !== null && scan.entity === entity ? scan : null
+
+  async function handlePreview() {
+    setPreviewing(true)
+    // A confirmation belongs to one scan: a fresh scan starts unconfirmed.
+    setConfirmName('')
+    try {
+      const preview = await previewPatch(entity)
+      setScan({ entity, preview, result: null, error: '' })
+    } catch (previewError) {
+      setScan({ entity, preview: null, result: null, error: errorMessage(previewError) })
+    } finally {
+      setPreviewing(false)
+    }
+  }
+
+  const canExecute =
+    current !== null &&
+    current.preview !== null &&
+    current.preview.invalid.length > 0 &&
+    databaseName !== '' &&
+    confirmName === databaseName &&
+    !executing
+
+  async function handleExecute() {
+    setExecuting(true)
+    try {
+      const result = await runPatch(entity, confirmName)
+      setScan((previous) =>
+        previous === null || previous.entity !== entity
+          ? previous
+          : { ...previous, result, error: '' },
+      )
+    } catch (patchError) {
+      setScan((previous) =>
+        previous === null || previous.entity !== entity
+          ? previous
+          : { ...previous, error: errorMessage(patchError) },
+      )
+    } finally {
+      setExecuting(false)
+    }
+  }
+
+  return (
+    <section className="panel patch-panel" aria-labelledby={headingId}>
+      <h2 id={headingId}>Patch table</h2>
+      <p className="insert-hint">
+        Scans {entity === '' ? 'the entity' : entity} for structurally invalid ids and repairs them
+        together with every reference.
+      </p>
+
+      <button type="button" onClick={handlePreview} disabled={entity === '' || previewing}>
+        {previewing ? 'Scanning...' : 'Patch table'}
+      </button>
+
+      {current !== null && current.preview !== null && current.preview.invalid.length === 0 && (
+        <p className="result-message">No invalid ids in {current.preview.checked} rows.</p>
+      )}
+
+      {current !== null && current.preview !== null && current.preview.invalid.length > 0 && (
+        <>
+          <p className="insert-hint">
+            {current.preview.invalid.length} invalid{' '}
+            {current.preview.invalid.length === 1 ? 'id' : 'ids'} in {current.preview.checked}{' '}
+            rows. Nothing has been written yet.
+          </p>
+          <table className="patch-preview">
+            <thead>
+              <tr>
+                <th>Old id</th>
+                <th>Problems</th>
+                <th>New id</th>
+              </tr>
+            </thead>
+            <tbody>
+              {current.preview.invalid.map((row, index) => (
+                // Two duplicated rows share their old id: only the position is unique.
+                <tr key={`${row.id}-${index}`}>
+                  <td>{row.id}</td>
+                  <td>{row.problems.join(', ')}</td>
+                  <td>{row.newId}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+
+          <div className="form-field">
+            <label htmlFor={confirmFieldId}>Confirm database name</label>
+            <input
+              id={confirmFieldId}
+              value={confirmName}
+              onChange={(event) => setConfirmName(event.target.value)}
+            />
+          </div>
+          <p className="insert-hint">
+            {databaseName === ''
+              ? 'Connect to a database first.'
+              : `Type "${databaseName}" exactly to enable Execute.`}
+          </p>
+
+          <button type="button" onClick={handleExecute} disabled={!canExecute}>
+            {executing ? 'Executing...' : 'Execute'}
+          </button>
+        </>
+      )}
+
+      {current !== null && current.error !== '' && (
+        <p className="error-message" role="alert">
+          {current.error}
+        </p>
+      )}
+      {current !== null && current.result !== null && (
+        <p className="result-message">
+          Patched {current.result.patched} {current.result.patched === 1 ? 'row' : 'rows'}.
+        </p>
+      )}
+    </section>
+  )
+}

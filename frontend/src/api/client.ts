@@ -195,3 +195,41 @@ export function mxcliRun(requestBody: MxcliRequest): Promise<MxcliRunResult> {
     body: JSON.stringify(requestBody),
   })
 }
+
+/** One flagged row from the patch preview. */
+export interface PatchPreviewRow {
+  /** The stored id (a decimal string: ids are 64-bit). */
+  id: string
+  /** Why it was flagged: wrong-short-id, duplicate or undecodable. */
+  problems: string[]
+  /** The valid id the patch proposes. */
+  newId: string
+}
+
+/** The read-only scan of an entity table's ids. */
+export interface PatchPreview {
+  /** Rows read from the entity table. */
+  checked: number
+  invalid: PatchPreviewRow[]
+}
+
+/** Scans the entity table for invalid Mendix ids; never writes. */
+export function previewPatch(entity: string): Promise<PatchPreview> {
+  return request<PatchPreview>('/patch/preview', {
+    method: 'POST',
+    body: JSON.stringify({ entity }),
+  })
+}
+
+/** What a completed patch wrote. */
+export interface PatchResult {
+  patched: number
+}
+
+/** Repairs the invalid ids; the database name must be typed to confirm. */
+export function runPatch(entity: string, confirmDatabaseName: string): Promise<PatchResult> {
+  return request<PatchResult>('/patch/run', {
+    method: 'POST',
+    body: JSON.stringify({ entity, confirmDatabaseName }),
+  })
+}

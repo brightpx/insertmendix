@@ -51,6 +51,18 @@ The **mxcli** tab:
 4. **Run mxcli** - executes the script against the Mendix project (`.mpr`); on this
    path mxcli generates the ids and advances the sequence.
 
+### Patch table
+
+The **Patch table** panel scans the selected entity's table for structurally
+invalid Mendix ids - a short id that differs from the entity's registered one,
+duplicates, values that cannot be decoded - and lists each one with the id it
+would assign. Nothing is written by the scan.
+
+After typing the connected database's name, **Execute** rewrites those ids and
+every reference to them (association columns, junction tables and the system
+account columns for account-like entities) in one transaction, and leaves
+`object_sequence` above the highest sequence in use. No row is deleted.
+
 ## Scripts
 
 | Command | What it does |

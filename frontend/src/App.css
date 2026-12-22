@@ -75,13 +75,16 @@
   padding: 6px 8px;
 }
 
-.rows-table {
+.rows-table,
+.patch-preview {
   border-collapse: collapse;
   width: 100%;
 }
 
 .rows-table th,
-.rows-table td {
+.rows-table td,
+.patch-preview th,
+.patch-preview td {
   border-bottom: 1px solid var(--border);
   padding: 6px 8px 6px 0;
   text-align: left;
@@ -201,7 +204,8 @@
   font-size: 13px;
 }
 
-.insert-panel button {
+.insert-panel button,
+.patch-panel button {
   font: inherit;
   padding: 6px 16px;
 }
