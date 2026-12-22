@@ -35,7 +35,7 @@ function parsePort(value: unknown): number | undefined {
 }
 
 /** Validates a connect body, naming the first field that is wrong. */
-function validateConnection(body: unknown): Validation {
+export function validateConnection(body: unknown): Validation {
   const record = asRecord(body);
   if (record === undefined) {
     return { ok: false, error: 'body must be a JSON object' };

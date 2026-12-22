@@ -16,7 +16,7 @@ export interface InsertRouterOptions {
 /** The largest Mendix object id: a signed 64-bit integer. */
 const MAX_OBJECT_ID = 9223372036854775807n;
 
-type Checked<T> = { ok: true; value: T } | { ok: false; error: string };
+export type Checked<T> = { ok: true; value: T } | { ok: false; error: string };
 
 interface InsertBody {
   entity: string;
@@ -32,7 +32,7 @@ function asRecord(body: unknown): Record<string, unknown> | undefined {
 }
 
 /** Reads the rows as an array of attribute name -> string value objects. */
-function parseRows(value: unknown): Checked<RowValues[]> {
+export function parseRows(value: unknown): Checked<RowValues[]> {
   if (!Array.isArray(value)) {
     return { ok: false, error: 'rows must be an array' };
   }

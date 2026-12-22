@@ -2,6 +2,7 @@ import express from 'express';
 import { createConnectionRouter, type ConnectFactory } from './api/connectionRoutes';
 import { createInsertRouter } from './api/insertRoutes';
 import { SessionStore } from './api/sessionStore';
+import { createStagingRouter, type Exec } from './api/stagingRoutes';
 import type { MendixDb } from './db/MendixDb';
 import { MssqlMendixDb } from './db/MssqlMendixDb';
 import { PgMendixDb } from './db/PgMendixDb';
@@ -12,6 +13,11 @@ export interface AppOptions {
    * pg/mssql connection; tests inject a fake.
    */
   connect?: ConnectFactory;
+  /**
+   * Runs the mxcli process for the staging import. Defaults to spawning the
+   * real mxcli; tests inject a fake and never run a process.
+   */
+  exec?: Exec;
 }
 
 /**
@@ -46,6 +52,10 @@ export function createApp(options: AppOptions = {}): express.Express {
     }),
   );
   app.use('/api', createInsertRouter({ sessions }));
+  app.use(
+    '/api',
+    createStagingRouter({ connect: options.connect ?? connectToMendixDb, exec: options.exec }),
+  );
   // Last resort: a JSON error instead of Express's HTML page with a stack.
   app.use(
     (error: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
