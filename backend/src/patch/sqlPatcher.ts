@@ -574,9 +574,11 @@ function allocate(state: EntityState, random: () => bigint, taken: Set<bigint>):
   }
 }
 
-/** Writes an id the way the original literal was written (signed or unsigned). */
-function formatId(originalText: string, id: bigint): string {
-  return originalText.trim().startsWith('-') ? toStored(id).toString() : id.toString();
+/** Writes an id as a SQL bigint literal: the signed representation, because
+ * SQL Server's and PostgreSQL's bigint columns are signed (an unsigned value
+ * above 2^63-1 would be out of range). Below 2^63 this is the plain decimal id. */
+function formatId(id: bigint): string {
+  return toStored(id).toString();
 }
 
 /** One token span to replace. */
@@ -757,7 +759,7 @@ async function patchSqlDocument(
             replacements.push({
               start: token.start,
               end: token.end,
-              text: formatId(token.text, newId),
+              text: formatId(newId),
             });
           }
         }
@@ -773,14 +775,17 @@ async function patchSqlDocument(
           const unsigned = toUnsigned(token.value as bigint);
           let newId: bigint | undefined;
           for (const owner of owners) {
-            newId = movedOwners.get(owner)?.get(unsigned);
+            // A reference can name a specialization; its table's state is the
+            // one that holds the moved ids.
+            const ownerState = stateByEntityId.get(owner);
+            newId = ownerState === undefined ? undefined : movedOwners.get(ownerState.info.id)?.get(unsigned);
             if (newId !== undefined) break;
           }
           if (newId !== undefined) {
             replacements.push({
               start: token.start,
               end: token.end,
-              text: formatId(token.text, newId),
+              text: formatId(newId),
             });
           }
         }
