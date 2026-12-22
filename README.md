@@ -24,6 +24,33 @@ npm run dev
 - Backend: http://localhost:4000 (`GET /api/health` → `{ "status": "UP" }`)
 - Frontend: the Vite dev server, which proxies `/api` to the backend
 
+## The two insert paths
+
+Both paths start the same way: connect to the Mendix database, pick an entity and
+fill rows in the editable table.
+
+### Direct insert
+
+The insert panel's **Direct** tab shows the SQL that would run (advisory: the ids
+are recomputed from a fresh sequence read inside the transaction), asks for the
+system user id used for `owner`/`changed_by` columns, and requires the connected
+database's name to be typed exactly before **Execute** turns on.
+
+The rows, their ids and the `object_sequence` advance are written in one
+transaction. **Stop the Mendix app before a direct insert** - the runtime allocates
+ids from the same `object_sequence`, so inserting while it runs risks id collisions.
+
+### Staging + mxcli
+
+The **mxcli** tab:
+
+1. Fill in the staging database connection (PostgreSQL or SQL Server, the same
+   fields as the main connection).
+2. **Stage rows** - the staging table is (re)created and the rows written into it.
+3. **Show script** - the generated `import from` MDL, shown read-only before it runs.
+4. **Run mxcli** - executes the script against the Mendix project (`.mpr`); on this
+   path mxcli generates the ids and advances the sequence.
+
 ## Scripts
 
 | Command | What it does |
@@ -34,8 +61,15 @@ npm run dev
 
 Per workspace: `npm run dev -w backend`, `npm test -w backend`, `npm run build -w frontend`, ...
 
-The frontend test script uses `--passWithNoTests` so the workspace stays green before its
-first test exists; drop that flag once frontend tests land (Task 6 of the foundation plan).
+## Testing
+
+- `npm test` (or `npm test -w backend` / `npm test -w frontend`) runs the unit tests:
+  Vitest on the backend, Vitest + jsdom + Testing Library on the frontend.
+- The SQL Server integration suites are **opt-in**: they read the connection from the
+  git-ignored `.env` at the repository root (unprefixed keys `host`, `port`,
+  `database`, `authentication`, `username`, `password`) and skip cleanly when it is
+  absent. They are read-only against the Mendix test database, except the staging
+  test, which creates and replaces its own staging table.
 
 ## Project layout
 
@@ -50,5 +84,6 @@ docs/       Design and implementation plans
 - **Stop the Mendix app before a direct insert.** The runtime allocates ids from the
   same `object_sequence`, so inserting while it runs risks id collisions.
 - **Connection credentials are kept in memory only.** They are sent to the local
-  backend in the request body and are never written to disk or logged.
+  backend in the request body and are never written to disk or logged (the `.env`
+  used by the integration tests is git-ignored and never leaves the machine).
 - The generated SQL/MDL is always shown before anything executes.

@@ -1,11 +1,8 @@
 import { useState, type FormEvent } from 'react'
-import { connect, type Dialect, type EntitySummary } from '../api/client'
+import { connect, type EntitySummary } from '../api/client'
+import { emptyConnection, toConnectionRequest } from '../connectionForm'
+import { ConnectionFields } from './ConnectionFields'
 import { EntitySelect } from './EntitySelect'
-
-const DEFAULT_PORTS: Record<Dialect, string> = {
-  postgres: '5432',
-  sqlserver: '1433',
-}
 
 /**
  * The connection form: collects the database settings, posts them once, and
@@ -13,23 +10,11 @@ const DEFAULT_PORTS: Record<Dialect, string> = {
  * ever held in this component's state - it is never stored anywhere else.
  */
 export function ConnectionPanel() {
-  const [dialect, setDialect] = useState<Dialect>('postgres')
-  const [host, setHost] = useState('localhost')
-  const [port, setPort] = useState(DEFAULT_PORTS.postgres)
-  const [database, setDatabase] = useState('')
-  const [user, setUser] = useState('')
-  const [password, setPassword] = useState('')
-  const [schema, setSchema] = useState('')
+  const [connection, setConnection] = useState(emptyConnection)
   const [entities, setEntities] = useState<EntitySummary[]>([])
   const [selectedEntity, setSelectedEntity] = useState('')
   const [error, setError] = useState('')
   const [connecting, setConnecting] = useState(false)
-
-  function handleDialectChange(nextDialect: Dialect) {
-    // Move the port along only while it is still the previous dialect's default.
-    setPort((current) => (current === DEFAULT_PORTS[dialect] ? DEFAULT_PORTS[nextDialect] : current))
-    setDialect(nextDialect)
-  }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -38,15 +23,7 @@ export function ConnectionPanel() {
     setEntities([])
     setSelectedEntity('')
     try {
-      const connected = await connect({
-        dialect,
-        host,
-        port: Number(port),
-        database,
-        user,
-        password,
-        ...(schema.trim() === '' ? {} : { schema: schema.trim() }),
-      })
+      const connected = await connect(toConnectionRequest(connection))
       setEntities(connected)
       const firstSelectable = connected.find((entity) => !entity.specialization)
       if (firstSelectable !== undefined) {
@@ -63,80 +40,7 @@ export function ConnectionPanel() {
     <section className="panel connection-panel" aria-labelledby="connection-heading">
       <h2 id="connection-heading">Connection</h2>
       <form className="connection-form" onSubmit={handleSubmit}>
-        <div className="form-field">
-          <label htmlFor="connection-dialect">Dialect</label>
-          <select
-            id="connection-dialect"
-            value={dialect}
-            onChange={(event) => handleDialectChange(event.target.value as Dialect)}
-          >
-            <option value="postgres">PostgreSQL</option>
-            <option value="sqlserver">SQL Server</option>
-          </select>
-        </div>
-
-        <div className="form-field">
-          <label htmlFor="connection-host">Host</label>
-          <input
-            id="connection-host"
-            value={host}
-            onChange={(event) => setHost(event.target.value)}
-            required
-          />
-        </div>
-
-        <div className="form-field">
-          <label htmlFor="connection-port">Port</label>
-          <input
-            id="connection-port"
-            type="number"
-            min={1}
-            max={65535}
-            value={port}
-            onChange={(event) => setPort(event.target.value)}
-            required
-          />
-        </div>
-
-        <div className="form-field">
-          <label htmlFor="connection-database">Database</label>
-          <input
-            id="connection-database"
-            value={database}
-            onChange={(event) => setDatabase(event.target.value)}
-            required
-          />
-        </div>
-
-        <div className="form-field">
-          <label htmlFor="connection-user">User</label>
-          <input
-            id="connection-user"
-            value={user}
-            onChange={(event) => setUser(event.target.value)}
-            required
-          />
-        </div>
-
-        <div className="form-field">
-          <label htmlFor="connection-password">Password</label>
-          <input
-            id="connection-password"
-            type="password"
-            autoComplete="off"
-            value={password}
-            onChange={(event) => setPassword(event.target.value)}
-          />
-        </div>
-
-        <div className="form-field">
-          <label htmlFor="connection-schema">Schema (optional)</label>
-          <input
-            id="connection-schema"
-            value={schema}
-            onChange={(event) => setSchema(event.target.value)}
-          />
-        </div>
+        <ConnectionFields value={connection} onChange={setConnection} />
 
         <button type="submit" disabled={connecting}>
           Connect

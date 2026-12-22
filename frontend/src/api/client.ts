@@ -71,3 +71,101 @@ export async function connect(connection: ConnectionRequest): Promise<EntitySumm
 export function getEntities(): Promise<EntitySummary[]> {
   return request<EntitySummary[]>('/entities')
 }
+
+/** One row's values: attribute name -> text value (the rows editor drops its keys). */
+export type RowValues = Record<string, string>
+
+/** The advisory SQL preview: statements, their parameters and the ids they would use. */
+export interface SqlPreview {
+  /** The statements in execution order, each with placeholders numbered from 1. */
+  sql: string
+  /** The values for the placeholders, flattened in statement order. */
+  params: unknown[]
+  /** The ids the preview would insert (decimal strings: ids are 64-bit). */
+  ids: string[]
+}
+
+/** Builds the SQL a direct insert would run, without writing anything. */
+export function previewSql(
+  entity: string,
+  rows: RowValues[],
+  systemUserId?: string,
+): Promise<SqlPreview> {
+  return request<SqlPreview>('/sql/preview', {
+    method: 'POST',
+    body: JSON.stringify({
+      entity,
+      rows,
+      ...(systemUserId === undefined || systemUserId === '' ? {} : { systemUserId }),
+    }),
+  })
+}
+
+/** What a completed direct insert wrote. */
+export interface InsertResult {
+  inserted: number
+  ids: string[]
+}
+
+/** Inserts the rows directly; the database name must be typed to confirm. */
+export function insertRows(
+  entity: string,
+  rows: RowValues[],
+  systemUserId: string,
+  confirmDatabaseName: string,
+): Promise<InsertResult> {
+  return request<InsertResult>('/insert', {
+    method: 'POST',
+    body: JSON.stringify({ entity, rows, systemUserId, confirmDatabaseName }),
+  })
+}
+
+/** The staging table a set of rows was written to. */
+export interface StageResult {
+  table: string
+  rows: number
+}
+
+/** (Re)creates the staging table for the entity and writes the rows into it. */
+export function stageRows(
+  staging: ConnectionRequest,
+  entity: string,
+  rows: RowValues[],
+): Promise<StageResult> {
+  return request<StageResult>('/stage', {
+    method: 'POST',
+    body: JSON.stringify({ staging, entity, rows }),
+  })
+}
+
+/** What the mxcli import script needs: the staging side plus the Mendix target. */
+export interface MxcliRequest {
+  staging: ConnectionRequest
+  entity: string
+  /** The import target in the Mendix model, "Module.Entity". */
+  mendixEntity: string
+  /** The Mendix project (.mpr) mxcli runs against. */
+  projectPath: string
+}
+
+/** Builds the `import from` MDL for the rows staged in the staging database. */
+export function mxcliScript(requestBody: MxcliRequest): Promise<{ mdl: string }> {
+  return request<{ mdl: string }>('/mxcli/script', {
+    method: 'POST',
+    body: JSON.stringify(requestBody),
+  })
+}
+
+/** What the mxcli process reported; a non-zero exit code is a result, not an error. */
+export interface MxcliRunResult {
+  exitCode: number
+  output: string
+}
+
+/** Runs the generated import script with mxcli. */
+export function mxcliRun(requestBody: MxcliRequest): Promise<MxcliRunResult> {
+  return request<MxcliRunResult>('/mxcli/run', {
+    method: 'POST',
+    body: JSON.stringify(requestBody),
+  })
+}

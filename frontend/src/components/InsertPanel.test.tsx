@@ -1,0 +1,203 @@
+import { fireEvent, render, screen } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { AttributeMeta, RowDraft } from '../types'
+import { InsertPanel, type InsertPanelProps } from './InsertPanel'
+
+/** A minimal fetch Response: the API client only reads ok, status and json(). */
+function jsonResponse(body: unknown, status = 200): Response {
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    json: async () => body,
+  } as Response
+}
+
+/** Routes fetch calls by path fragment; an unmatched path fails the test loudly. */
+function mockFetch(routes: Record<string, (body?: unknown) => unknown>) {
+  const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+    const path = String(url)
+    for (const [fragment, handler] of Object.entries(routes)) {
+      if (path.includes(fragment)) {
+        const body = init?.body === undefined ? undefined : JSON.parse(String(init.body))
+        return jsonResponse(handler(body))
+      }
+    }
+    return jsonResponse({ error: `unexpected request: ${path}` }, 500)
+  })
+  vi.stubGlobal('fetch', fetchMock)
+  return fetchMock
+}
+
+const attributes: AttributeMeta[] = [
+  { name: 'Name', column: 'name', type: 30, length: 50, autoNumber: false, sqlType: 'nvarchar' },
+]
+
+const rows: RowDraft[] = [{ key: 'row-1', values: { Name: 'Ada' } }]
+
+function renderPanel(overrides: Partial<InsertPanelProps> = {}) {
+  return render(
+    <InsertPanel
+      entity="MyModule.Customer"
+      attributes={attributes}
+      rows={rows}
+      databaseName="mendix"
+      {...overrides}
+    />,
+  )
+}
+
+describe('InsertPanel', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('renders the SQL preview for the rows', async () => {
+    const fetchMock = mockFetch({
+      '/api/sql/preview': () => ({
+        sql: 'INSERT INTO [customer] ([name]) VALUES (@p1)',
+        params: ['Ada'],
+        ids: ['123'],
+      }),
+    })
+    renderPanel()
+
+    expect(
+      await screen.findByText('INSERT INTO [customer] ([name]) VALUES (@p1)'),
+    ).toBeInTheDocument()
+
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit]
+    expect(url).toBe('/api/sql/preview')
+    expect(JSON.parse(String(init.body))).toEqual({
+      entity: 'MyModule.Customer',
+      rows: [{ Name: 'Ada' }],
+    })
+  })
+
+  it('keeps Execute disabled until the typed database name matches', async () => {
+    const fetchMock = mockFetch({
+      '/api/sql/preview': () => ({ sql: 'INSERT INTO [customer] ...', params: [], ids: [] }),
+      '/api/insert': () => ({ inserted: 1, ids: ['456'] }),
+    })
+    renderPanel()
+    await screen.findByText(/INSERT INTO \[customer\]/)
+
+    fireEvent.change(screen.getByLabelText('System user id'), { target: { value: '95' } })
+    const execute = screen.getByRole('button', { name: 'Execute' })
+    expect(execute).toBeDisabled()
+
+    fireEvent.change(screen.getByLabelText('Confirm database name'), {
+      target: { value: 'mendix' },
+    })
+    expect(execute).toBeEnabled()
+
+    fireEvent.click(execute)
+    expect(await screen.findByText('Inserted 1 row.')).toBeInTheDocument()
+    expect(screen.getByText(/456/)).toBeInTheDocument()
+
+    const insertCall = fetchMock.mock.calls.find(([url]) => String(url) === '/api/insert')
+    expect(insertCall).toBeDefined()
+    expect(JSON.parse(String((insertCall![1] as RequestInit).body))).toEqual({
+      entity: 'MyModule.Customer',
+      rows: [{ Name: 'Ada' }],
+      systemUserId: '95',
+      confirmDatabaseName: 'mendix',
+    })
+  })
+
+  it('shows the server error when the insert is refused', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        if (String(url).includes('/api/sql/preview')) {
+          return jsonResponse({ sql: 'INSERT INTO [customer] ...', params: [], ids: [] })
+        }
+        return jsonResponse(
+          { error: 'confirmDatabaseName does not match the connected database' },
+          409,
+        )
+      }),
+    )
+    renderPanel()
+    await screen.findByText(/INSERT INTO \[customer\]/)
+
+    fireEvent.change(screen.getByLabelText('System user id'), { target: { value: '95' } })
+    fireEvent.change(screen.getByLabelText('Confirm database name'), {
+      target: { value: 'mendix' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Execute' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'confirmDatabaseName does not match the connected database',
+    )
+  })
+
+  it('stages the rows, shows the generated script and runs mxcli', async () => {
+    const fetchMock = mockFetch({
+      '/api/sql/preview': () => ({ sql: 'INSERT INTO [customer] ...', params: [], ids: [] }),
+      '/api/stage': () => ({ table: 'staging_MyModule_Customer', rows: 1 }),
+      '/api/mxcli/script': () => ({ mdl: 'mdl 1;\nimport from source ...' }),
+      '/api/mxcli/run': () => ({ exitCode: 0, output: 'Imported 1 row' }),
+    })
+    renderPanel()
+    fireEvent.click(screen.getByRole('tab', { name: 'mxcli' }))
+
+    // The staging form is the shared connection fields, under staging labels.
+    fireEvent.change(screen.getByLabelText('Staging Database'), { target: { value: 'staging' } })
+    fireEvent.change(screen.getByLabelText('Staging User'), { target: { value: 'sa' } })
+    fireEvent.change(screen.getByLabelText('Staging Password'), { target: { value: 'secret' } })
+    fireEvent.change(screen.getByLabelText('Project path (.mpr)'), {
+      target: { value: 'D:/app/app.mpr' },
+    })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Stage rows' }))
+    expect(await screen.findByText(/Staged 1 row in staging_MyModule_Customer/)).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Show script' }))
+    const script = await screen.findByLabelText('Generated MDL')
+    expect(script).toHaveValue('mdl 1;\nimport from source ...')
+    expect(script).toHaveAttribute('readonly')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Run mxcli' }))
+    expect(await screen.findByText('Exit code: 0')).toBeInTheDocument()
+    expect(screen.getByText('Imported 1 row')).toBeInTheDocument()
+
+    const stageCall = fetchMock.mock.calls.find(([url]) => String(url) === '/api/stage')
+    expect(stageCall).toBeDefined()
+    expect(JSON.parse(String((stageCall![1] as RequestInit).body))).toEqual({
+      staging: {
+        dialect: 'postgres',
+        host: 'localhost',
+        port: 5432,
+        database: 'staging',
+        user: 'sa',
+        password: 'secret',
+      },
+      entity: 'MyModule.Customer',
+      rows: [{ Name: 'Ada' }],
+    })
+  })
+
+  it('switches between the Direct and mxcli tabs', () => {
+    mockFetch({})
+    renderPanel({ rows: [] })
+
+    expect(screen.getByRole('tab', { name: 'Direct' })).toHaveAttribute('aria-selected', 'true')
+    expect(screen.queryByText('Staging connection')).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('tab', { name: 'mxcli' }))
+    expect(screen.getByRole('tab', { name: 'mxcli' })).toHaveAttribute('aria-selected', 'true')
+    expect(screen.getByText('Staging connection')).toBeInTheDocument()
+    expect(screen.queryByLabelText('Confirm database name')).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Direct' }))
+    expect(screen.getByLabelText('Confirm database name')).toBeInTheDocument()
+  })
+
+  it('shows a hint instead of the tabs when there is no entity', () => {
+    mockFetch({})
+    renderPanel({ attributes: [], rows: [] })
+
+    expect(screen.getByText(/Select an entity/)).toBeInTheDocument()
+    expect(screen.queryByRole('tablist')).not.toBeInTheDocument()
+  })
+})
