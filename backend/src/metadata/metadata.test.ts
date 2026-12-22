@@ -1,0 +1,142 @@
+import { describe, expect, it } from 'vitest';
+import { fakeMendixDb } from '../db/fakeMendixDb';
+import { entityDetail, listEntities } from './metadata';
+
+describe('metadata', () => {
+  it('lists entities with their table names and specialization flag', async () => {
+    const db = fakeMendixDb(
+      new Map([
+        [
+          /FROM mendixsystem\$entity\b/,
+          [
+            { entity_name: 'Customer', table_name: 'customer', superentity_id: null },
+            {
+              entity_name: 'VIPCustomer',
+              table_name: 'vipcustomer',
+              superentity_id: '26740122787512798',
+            },
+          ],
+        ],
+      ]),
+    );
+
+    await expect(listEntities(db)).resolves.toEqual([
+      { entityName: 'Customer', tableName: 'customer', specialization: false },
+      { entityName: 'VIPCustomer', tableName: 'vipcustomer', specialization: true },
+    ]);
+  });
+
+  it('reads attributes and associations for one entity', async () => {
+    const db = fakeMendixDb(
+      new Map([
+        [
+          /FROM mendixsystem\$attribute/,
+          [
+            {
+              attribute_name: 'Name',
+              column_name: 'name',
+              type: 3,
+              length: 200,
+              is_auto_number: false,
+            },
+            {
+              attribute_name: 'Number',
+              column_name: 'number',
+              type: 11,
+              length: null,
+              is_auto_number: true,
+            },
+          ],
+        ],
+        [
+          /FROM mendixsystem\$association/,
+          [
+            {
+              association_name: 'Customer_Order',
+              table_name: 'order',
+              parent_column_name: '',
+              child_column_name: 'customer_id',
+              storage_format: 1,
+            },
+            {
+              association_name: 'Order_Product',
+              table_name: 'order_product',
+              parent_column_name: 'order_id',
+              child_column_name: 'product_id',
+              storage_format: 2,
+            },
+          ],
+        ],
+        [/FROM mendixsystem\$entityidentifier/, [{ short_id: '95', object_sequence: '3' }]],
+      ]),
+    );
+
+    const detail = await entityDetail(db, 'Customer');
+
+    expect(detail.attributes).toEqual([
+      { name: 'Name', column: 'name', type: 3, length: 200, autoNumber: false },
+      { name: 'Number', column: 'number', type: 11, length: null, autoNumber: true },
+    ]);
+    expect(detail.associations).toEqual([
+      {
+        name: 'Customer_Order',
+        storage: 1,
+        table: 'order',
+        parentColumn: '',
+        childColumn: 'customer_id',
+      },
+      {
+        name: 'Order_Product',
+        storage: 2,
+        table: 'order_product',
+        parentColumn: 'order_id',
+        childColumn: 'product_id',
+      },
+    ]);
+    expect(db.queries).toHaveLength(3);
+    expect(db.queries.every((query) => query.params?.[0] === 'Customer')).toBe(true);
+  });
+
+  it('reads short id and object sequence', async () => {
+    const db = fakeMendixDb(
+      new Map([
+        [/FROM mendixsystem\$attribute/, []],
+        [/FROM mendixsystem\$association/, []],
+        [/FROM mendixsystem\$entityidentifier/, [{ short_id: '95', object_sequence: '3' }]],
+      ]),
+    );
+
+    const detail = await entityDetail(db, 'Customer');
+
+    expect(detail.shortId).toBe(95n);
+    expect(detail.objectSequence).toBe(3n);
+  });
+
+  it('uses the dialect placeholder', async () => {
+    const db = fakeMendixDb(
+      new Map([
+        [/FROM mendixsystem\$attribute/, []],
+        [/FROM mendixsystem\$association/, []],
+        [/FROM mendixsystem\$entityidentifier/, [{ short_id: 95, object_sequence: 3 }]],
+      ]),
+      'sqlserver',
+    );
+
+    await entityDetail(db, 'Customer');
+
+    expect(db.queries.every((query) => query.sql.includes('@p1'))).toBe(true);
+    expect(db.queries.some((query) => query.sql.includes('$1'))).toBe(false);
+  });
+
+  it('rejects an entity without an identifier row', async () => {
+    const db = fakeMendixDb(
+      new Map([
+        [/FROM mendixsystem\$attribute/, []],
+        [/FROM mendixsystem\$association/, []],
+        [/FROM mendixsystem\$entityidentifier/, []],
+      ]),
+    );
+
+    await expect(entityDetail(db, 'Missing')).rejects.toThrow(/Missing/);
+  });
+});
