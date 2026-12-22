@@ -52,6 +52,8 @@ describe('PatchPanel', () => {
     expect(screen.getByText('wrong-short-id')).toBeInTheDocument()
     expect(screen.getByText('222')).toBeInTheDocument()
     expect(screen.getByText(/3 rows/)).toBeInTheDocument()
+    // The user is warned before Execute, not after.
+    expect(screen.getByText(/Stop the Mendix app/)).toBeInTheDocument()
 
     const execute = screen.getByRole('button', { name: 'Execute' })
     expect(execute).toBeDisabled()
@@ -63,6 +65,9 @@ describe('PatchPanel', () => {
 
     fireEvent.click(execute)
     expect(await screen.findByText('Patched 1 row.')).toBeInTheDocument()
+    // The pre-patch preview is gone: it must not claim nothing was written.
+    expect(screen.queryByText(/Nothing has been written yet/)).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Execute' })).not.toBeInTheDocument()
 
     const previewCall = fetchMock.mock.calls.find(([url]) => String(url) === '/api/patch/preview')
     expect(JSON.parse(String((previewCall![1] as RequestInit).body))).toEqual({
@@ -83,6 +88,21 @@ describe('PatchPanel', () => {
 
     expect(await screen.findByText(/No invalid ids/)).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Execute' })).not.toBeInTheDocument()
+  })
+
+  it('marks a row the patch cannot repair automatically', async () => {
+    mockFetch({
+      '/api/patch/preview': () => ({
+        checked: 1,
+        invalid: [{ id: 'garbage', problems: ['undecodable'], newId: null }],
+      }),
+    })
+    renderPanel()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Patch table' }))
+
+    expect(await screen.findByText('garbage')).toBeInTheDocument()
+    expect(screen.getByText('Cannot be repaired automatically')).toBeInTheDocument()
   })
 
   it('shows the server error when the patch is refused', async () => {

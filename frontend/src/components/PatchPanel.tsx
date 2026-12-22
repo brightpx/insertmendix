@@ -74,11 +74,14 @@ export function PatchPanel({ entity, databaseName }: PatchPanelProps) {
     setExecuting(true)
     try {
       const result = await runPatch(entity, confirmName)
+      // The preview described the table before the patch: drop it so the panel
+      // cannot show "nothing has been written yet" next to the result.
       setScan((previous) =>
         previous === null || previous.entity !== entity
           ? previous
-          : { ...previous, result, error: '' },
+          : { entity: previous.entity, preview: null, result, error: '' },
       )
+      setConfirmName('')
     } catch (patchError) {
       setScan((previous) =>
         previous === null || previous.entity !== entity
@@ -127,11 +130,17 @@ export function PatchPanel({ entity, databaseName }: PatchPanelProps) {
                 <tr key={`${row.id}-${index}`}>
                   <td>{row.id}</td>
                   <td>{row.problems.join(', ')}</td>
-                  <td>{row.newId}</td>
+                  <td>{row.newId ?? 'Cannot be repaired automatically'}</td>
                 </tr>
               ))}
             </tbody>
           </table>
+
+          <p className="warning-message">
+            Stop the Mendix app before patching: the runtime allocates ids from the same object
+            sequence. An id still referenced by a foreign key cannot be patched - the database
+            refuses the intermediate state and the patch is rolled back.
+          </p>
 
           <div className="form-field">
             <label htmlFor={confirmFieldId}>Confirm database name</label>

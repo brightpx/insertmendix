@@ -202,8 +202,11 @@ export interface PatchPreviewRow {
   id: string
   /** Why it was flagged: wrong-short-id, duplicate or undecodable. */
   problems: string[]
-  /** The valid id the patch proposes. */
-  newId: string
+  /**
+   * The valid id the patch proposes, or null when the stored value is not a
+   * number - the backend refuses those instead of guessing.
+   */
+  newId: string | null
 }
 
 /** The read-only scan of an entity table's ids. */
