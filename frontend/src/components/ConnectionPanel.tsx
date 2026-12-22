@@ -1,33 +1,48 @@
 import { useState, type FormEvent } from 'react'
-import { connect, type EntitySummary } from '../api/client'
+import { connect, type ConnectionRequest, type EntitySummary } from '../api/client'
 import { emptyConnection, toConnectionRequest } from '../connectionForm'
 import { ConnectionFields } from './ConnectionFields'
 import { EntitySelect } from './EntitySelect'
+
+interface ConnectionPanelProps {
+  /** Called after a successful connect with the request that opened the session. */
+  onConnected?: (connection: ConnectionRequest) => void
+  /** Called when the selected entity changes; the empty string when the picker resets. */
+  onEntitySelected?: (entityName: string) => void
+}
 
 /**
  * The connection form: collects the database settings, posts them once, and
  * feeds the entity picker with what the backend found. The password is only
  * ever held in this component's state - it is never stored anywhere else.
  */
-export function ConnectionPanel() {
+export function ConnectionPanel({ onConnected, onEntitySelected }: ConnectionPanelProps) {
   const [connection, setConnection] = useState(emptyConnection)
   const [entities, setEntities] = useState<EntitySummary[]>([])
   const [selectedEntity, setSelectedEntity] = useState('')
   const [error, setError] = useState('')
   const [connecting, setConnecting] = useState(false)
 
+  function selectEntity(entityName: string) {
+    setSelectedEntity(entityName)
+    onEntitySelected?.(entityName)
+  }
+
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     setConnecting(true)
     setError('')
     setEntities([])
-    setSelectedEntity('')
+    // A connect attempt starts over: whatever was picked before is gone.
+    selectEntity('')
     try {
-      const connected = await connect(toConnectionRequest(connection))
+      const request = toConnectionRequest(connection)
+      const connected = await connect(request)
       setEntities(connected)
+      onConnected?.(request)
       const firstSelectable = connected.find((entity) => !entity.specialization)
       if (firstSelectable !== undefined) {
-        setSelectedEntity(firstSelectable.entityName)
+        selectEntity(firstSelectable.entityName)
       }
     } catch (connectError) {
       setError(connectError instanceof Error ? connectError.message : String(connectError))
@@ -54,7 +69,7 @@ export function ConnectionPanel() {
       )}
 
       {entities.length > 0 && (
-        <EntitySelect entities={entities} value={selectedEntity} onChange={setSelectedEntity} />
+        <EntitySelect entities={entities} value={selectedEntity} onChange={selectEntity} />
       )}
     </section>
   )

@@ -1,3 +1,5 @@
+import type { AttributeMeta } from '../types'
+
 /** The API lives under /api; Vite proxies it to the backend in development. */
 const API_BASE = '/api'
 
@@ -70,6 +72,30 @@ export async function connect(connection: ConnectionRequest): Promise<EntitySumm
 /** Lists the entities of the database this session is connected to. */
 export function getEntities(): Promise<EntitySummary[]> {
   return request<EntitySummary[]>('/entities')
+}
+
+/** One association as the entity detail reports it. */
+export interface AssociationMeta {
+  name: string
+  /** 1 = stored as a column, 2 = stored in a junction table. */
+  storage: 1 | 2
+  table: string
+  parentColumn: string
+  childColumn: string
+}
+
+/** Everything the UI needs for one entity (`GET /api/entities/:name`). */
+export interface EntityDetail {
+  attributes: AttributeMeta[]
+  associations: AssociationMeta[]
+  /** Decimal strings: 64-bit values survive JSON as text. */
+  shortId: string
+  objectSequence: string
+}
+
+/** Reads one entity's attributes, associations and id source. */
+export function getEntity(entityName: string): Promise<EntityDetail> {
+  return request<EntityDetail>(`/entities/${encodeURIComponent(entityName)}`)
 }
 
 /** One row's values: attribute name -> text value (the rows editor drops its keys). */
