@@ -24,21 +24,47 @@ npm run dev
 - Backend: http://localhost:4000 (`GET /api/health` → `{ "status": "UP" }`)
 - Frontend: the Vite dev server, which proxies `/api` to the backend
 
-## The two insert paths
+## Feature inventory (v1)
 
-Both paths start the same way: connect to the Mendix database, pick an entity and
-fill rows in the editable table.
+### Connect and entities
+
+- One connection form for a Mendix application database: dialect (PostgreSQL or
+  SQL Server), host, port, database, user, password, and an optional schema
+  (PostgreSQL only - it becomes the connection's `search_path`).
+- The entity list is read from the database's own metadata
+  (`mendixsystem$entity`), never typed by the user. Specializations are listed but
+  disabled with the reason "specialization - not supported yet".
+- Selecting an entity loads its attributes (`mendixsystem$attribute` joined with
+  the physical column types) and its id source (`mendixsystem$entityidentifier`:
+  short id and `object_sequence`).
+- Credentials are held in memory by the backend for the session and are never
+  written to disk or logged.
+
+### Rows editor
+
+- One typed column per attribute: text (with the attribute's max length), number,
+  boolean (select), date, enumeration (the distinct existing values as a select,
+  free text when the column has none yet) and unsupported types (binary, hash
+  string) rendered disabled.
+- Add row, add N empty rows (1-1000 at a time), delete row.
+- An empty cell means "not set": the column is left to the database on the direct
+  path and becomes `NULL` when staging.
 
 ### Direct insert
 
-The insert panel's **Direct** tab shows the SQL that would run (advisory: the ids
-are recomputed from a fresh sequence read inside the transaction), asks for the
-system user id used for `owner`/`changed_by` columns, and requires the connected
-database's name to be typed exactly before **Execute** turns on.
-
-The rows, their ids and the `object_sequence` advance are written in one
-transaction. **Stop the Mendix app before a direct insert** - the runtime allocates
-ids from the same `object_sequence`, so inserting while it runs risks id collisions.
+- The **Direct** tab shows the SQL that would run, a **system user id** field for
+  `owner`/`changed_by` columns, and **Execute**, which stays disabled until the
+  connected database's name is typed exactly.
+- The preview is advisory: the ids are recomputed from a fresh sequence read
+  inside the transaction that writes them.
+- The rows, their ids and the `object_sequence` advance are written in one
+  transaction; any failure rolls back all of it.
+- Managed columns are filled: `created_date`/`changed_date` = insert time,
+  `owner_id`/`changed_by_id` = the system user id, `mxobjectversion` = 1 when the
+  column exists, and AutoNumber attributes take the next value from
+  `mendixsystem$sequence` (its `current_value` is advanced in the same transaction).
+- **Stop the Mendix app before a direct insert** - the runtime allocates ids from
+  the same `object_sequence`, so inserting while it runs risks id collisions.
 
 ### Staging + mxcli
 
@@ -46,10 +72,20 @@ The **mxcli** tab:
 
 1. Fill in the staging database connection (PostgreSQL or SQL Server, the same
    fields as the main connection).
-2. **Stage rows** - the staging table is (re)created and the rows written into it.
-3. **Show script** - the generated `import from` MDL, shown read-only before it runs.
+2. **Stage rows** - the staging table `staging_<Entity>` is (re)created as nullable
+   text columns and the rows written into it.
+3. **Show script** - the generated `import from` MDL, shown read-only before it
+   runs: connect to the staging database as `source`, select the staged columns,
+   import them into the Mendix entity with `batch 500`.
 4. **Run mxcli** - executes the script against the Mendix project (`.mpr`); on this
    path mxcli generates the ids and advances the sequence.
+
+**SQL Server DSN caveat:** mxcli's SQL Server driver (go-mssqldb) reads the database
+from the `?database=` query parameter of the DSN - the `sqlserver://host:port/db`
+path form is silently ignored and connects to the login's default database instead.
+The generated script always builds the DSN with `?database=`, and percent-encodes
+the user, password and database so an `@`, `:` or `/` in them cannot change the
+URL's shape.
 
 ### Patch table
 
@@ -74,9 +110,47 @@ key references therefore fails with a "referenced by a foreign key" message and 
 whole patch is rolled back - nothing is half-written. Temporarily disabling
 constraints is deliberately not done.
 
-Entities that are specializations, or that have specializations, are refused: their
-ids are shared across the inheritance chain's references, which a single entity's
-patch cannot rewrite safely.
+### Patch SQL file
+
+The **Patch SQL file** panel takes an uploaded `.sql` file of INSERT statements and
+checks the Mendix ids it carries against the connected database - read-only on the
+database.
+
+- Statements are tokenized one by one. Only plain
+  `INSERT INTO <known Mendix table> (<columns>) VALUES (...)` statements are
+  rewritten; everything else is passed through unchanged and counted as
+  "unparsed".
+- Each inserted row's `id` is validated (decode, registered short id, duplicate
+  within the file or against rows already in the table). One new id is assigned
+  per distinct invalid object, from its entity's sequence.
+- Every later reference to a moved object is rewritten with the same value:
+  association columns, junction tables and the system account columns for
+  account-like entities.
+- The patched file ends with the `object_sequence` updates it needs (for every
+  touched entity whose sequence must move), so running it later cannot collide with
+  the runtime.
+- The id mapping and the patched SQL are shown, the file can be downloaded, and
+  executing it is optional - it runs the whole file in one transaction after the
+  database name is typed, and rolls back on any failure.
+
+## Deferred / known limitations (v1)
+
+- **Specializations are refused for insert and patch.** Insert refuses a
+  specialization entity (the picker disables it); patch refuses both a
+  specialization and a base entity that has specializations, because the ids are
+  shared across the inheritance chain and one entity's patch cannot rewrite them
+  safely.
+- **Junction associations are read-only.** The rows editor edits attributes only;
+  junction-table rows can be rewritten by the patch paths but are not edited or
+  inserted by hand.
+- **SQL patch reference rewriting is forward-only.** A reference that appears
+  before the INSERT of the object it points at is not rewritten (the mapping is
+  built in file order).
+- **No live search, so no debounce on it.** The entity picker is a plain select
+  over the catalog; the only debounced request today is the insert panel's
+  advisory SQL preview (150 ms).
+- `GO` batch separators are not statement terminators for the SQL patch: a file
+  that uses `GO` instead of `;` passes those batches through unparsed.
 
 ## Scripts
 
