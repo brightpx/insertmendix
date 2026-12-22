@@ -1,6 +1,7 @@
 import express from 'express';
 import { createConnectionRouter, type ConnectFactory } from './api/connectionRoutes';
 import { createInsertRouter } from './api/insertRoutes';
+import { createPatchRouter } from './api/patchRoutes';
 import { SessionStore } from './api/sessionStore';
 import { createStagingRouter, type Exec } from './api/stagingRoutes';
 import type { MendixDb } from './db/MendixDb';
@@ -52,6 +53,7 @@ export function createApp(options: AppOptions = {}): express.Express {
     }),
   );
   app.use('/api', createInsertRouter({ sessions }));
+  app.use('/api', createPatchRouter({ sessions }));
   app.use(
     '/api',
     createStagingRouter({ connect: options.connect ?? connectToMendixDb, exec: options.exec }),
