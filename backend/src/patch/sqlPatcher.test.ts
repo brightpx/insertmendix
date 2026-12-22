@@ -120,6 +120,26 @@ describe('patchSql', () => {
     expect(result.patchedSql).toContain(`VALUES (${childId}, ${newId})`);
   });
 
+  it('parses N-prefixed strings, decimals and hex literals', async () => {
+    const db = sqlFake();
+    const sql =
+      "INSERT INTO [parent] ([id], [name], [price], [flags]) VALUES (333, N'Parent, with (odd) O''Brien', 1.5, 0x1F);";
+
+    const result = await patchSql(db, sql, { random: () => 1n });
+
+    const newId = encodeId(95n, 10n, 1n);
+    expect(result.mapping).toEqual([
+      { entity: 'MyModule.Parent', oldId: '333', newId: newId.toString() },
+    ]);
+    // A national string, a decimal and a hex literal are all values, not reasons
+    // to give up on the statement.
+    expect(result.unparsed).toBe(0);
+    // The N prefix, the escaped quote and the opaque literals are preserved exactly.
+    expect(result.patchedSql).toContain(
+      `VALUES (${newId}, N'Parent, with (odd) O''Brien', 1.5, 0x1F)`,
+    );
+  });
+
   it('rewrites a junction table reference', async () => {
     const db = sqlFake({
       associations: [

@@ -57,7 +57,7 @@ export interface SqlPatchRunResult {
 /* Tokenizer                                                                 */
 /* ------------------------------------------------------------------------ */
 
-type TokenKind = 'word' | 'quoted' | 'string' | 'number' | 'punct' | 'comment' | 'other';
+type TokenKind = 'word' | 'quoted' | 'string' | 'number' | 'opaque' | 'punct' | 'comment' | 'other';
 
 /** One lexical token, with its exact span in the source. */
 interface Token {
@@ -77,9 +77,10 @@ const WORD_PART = /[A-Za-z0-9_@#$]/;
 
 /**
  * Splits SQL text into tokens: single-quoted strings (a doubled quote is an
- * escaped one), bracketed and double-quoted identifiers, numbers (with an
- * optional sign), punctuation, words and comments. Anything else becomes an
- * `other` token, which makes its statement unparsable rather than misread.
+ * escaped one, and `N'...'` keeps its prefix), bracketed and double-quoted
+ * identifiers, numbers (with an optional sign), punctuation, words and
+ * comments. Anything else becomes an `other` token, which makes its statement
+ * unparsable rather than misread.
  */
 function tokenize(source: string): Token[] {
   const tokens: Token[] = [];
@@ -87,6 +88,26 @@ function tokenize(source: string): Token[] {
 
   const push = (kind: TokenKind, value: string | bigint, start: number) => {
     tokens.push({ kind, value, text: source.slice(start, index), start, end: index });
+  };
+
+  /** Reads a quoted string; `start` is where its literal begins (the `N` of `N'...'`). */
+  const readString = (start: number) => {
+    index += 1; // the opening quote
+    let value = '';
+    while (index < source.length) {
+      if (source[index] === "'") {
+        if (source[index + 1] === "'") {
+          value += "'";
+          index += 2;
+          continue;
+        }
+        index += 1;
+        break;
+      }
+      value += source[index];
+      index += 1;
+    }
+    push('string', value, start);
   };
 
   while (index < source.length) {
@@ -112,22 +133,14 @@ function tokenize(source: string): Token[] {
     }
 
     if (char === "'") {
+      readString(start);
+      continue;
+    }
+
+    // A national string literal: N'...' - the N must touch the quote.
+    if ((char === 'N' || char === 'n') && source[index + 1] === "'") {
       index += 1;
-      let value = '';
-      while (index < source.length) {
-        if (source[index] === "'") {
-          if (source[index + 1] === "'") {
-            value += "'";
-            index += 2;
-            continue;
-          }
-          index += 1;
-          break;
-        }
-        value += source[index];
-        index += 1;
-      }
-      push('string', value, start);
+      readString(start);
       continue;
     }
 
@@ -155,6 +168,20 @@ function tokenize(source: string): Token[] {
     if (DIGIT.test(char) || ((char === '-' || char === '+') && DIGIT.test(source[index + 1] ?? ''))) {
       index += 1;
       while (index < source.length && DIGIT.test(source[index]!)) index += 1;
+      // Hex literals and decimals are values the patcher never rewrites: they
+      // stay opaque instead of making their whole statement unparsable.
+      if (char === '0' && (source[index] === 'x' || source[index] === 'X')) {
+        index += 1;
+        while (index < source.length && /[0-9A-Fa-f]/.test(source[index]!)) index += 1;
+        push('opaque', source.slice(start, index), start);
+        continue;
+      }
+      if (source[index] === '.' && DIGIT.test(source[index + 1] ?? '')) {
+        index += 1;
+        while (index < source.length && DIGIT.test(source[index]!)) index += 1;
+        push('opaque', source.slice(start, index), start);
+        continue;
+      }
       const text = source.slice(start, index);
       push('number', BigInt(text.replace(/^\+/, '')), start);
       continue;
@@ -233,8 +260,8 @@ function splitStatements(source: string): RawStatement[] {
 /* INSERT parsing                                                            */
 /* ------------------------------------------------------------------------ */
 
-/** A value literal the patcher understands: a string, a number, NULL or a boolean. */
-type ValueToken = Token & { kind: 'string' | 'number' | 'word' };
+/** A value literal the patcher understands: a string, a number, an opaque literal, NULL or a boolean. */
+type ValueToken = Token & { kind: 'string' | 'number' | 'opaque' | 'word' };
 
 interface ColumnRef {
   name: string;
@@ -315,7 +342,7 @@ function parseInsert(tokens: Token[]): ParsedInsert | null {
     for (;;) {
       const token = peek();
       if (token === undefined) return null;
-      if (token.kind === 'string' || token.kind === 'number') {
+      if (token.kind === 'string' || token.kind === 'number' || token.kind === 'opaque') {
         // Token is one interface, not a union: the kind check above cannot
         // narrow the object type itself.
         row.push(token as ValueToken);
