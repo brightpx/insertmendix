@@ -21,9 +21,22 @@ interface CustomerOptions {
   database?: string;
   failOn?: SqlPattern;
   attributes?: unknown[];
+  associations?: unknown[];
   sequences?: unknown[];
   columns?: unknown[];
 }
+
+/** The physical columns of the Customer table in {@link customerFake}. */
+const customerColumns = [
+  { column_name: 'id', data_type: 'bigint' },
+  { column_name: 'name', data_type: 'nvarchar' },
+  { column_name: 'active', data_type: 'bit' },
+  { column_name: 'createddate', data_type: 'datetime2' },
+  { column_name: 'changeddate', data_type: 'datetime2' },
+  { column_name: 'system$owner', data_type: 'bigint' },
+  { column_name: 'system$changedby', data_type: 'bigint' },
+  { column_name: 'mxobjectversion', data_type: 'int' },
+];
 
 /**
  * A fake Mendix database describing one Customer entity: metadata, the
@@ -49,17 +62,9 @@ function customerFake(options: CustomerOptions = {}): FakeMendixDb {
       ],
       [
         /FROM information_schema\.columns/,
-        options.columns ?? [
-          { column_name: 'id', data_type: 'bigint' },
-          { column_name: 'name', data_type: 'nvarchar' },
-          { column_name: 'active', data_type: 'bit' },
-          { column_name: 'createddate', data_type: 'datetime2' },
-          { column_name: 'changeddate', data_type: 'datetime2' },
-          { column_name: 'system$owner', data_type: 'bigint' },
-          { column_name: 'system$changedby', data_type: 'bigint' },
-          { column_name: 'mxobjectversion', data_type: 'int' },
-        ],
+        options.columns ?? customerColumns,
       ],
+      [/FROM mendixsystem\$association/, options.associations ?? []],
       [/FROM mendixsystem\$sequence/, options.sequences ?? []],
       [/INSERT INTO/, []],
       [/UPDATE mendixsystem\$entityidentifier/, []],
@@ -160,6 +165,69 @@ describe('directInsert', () => {
     // insert-time dates, the system user id for owner and changed-by, and the
     // object version 1.
     expect(insert.params.slice(1)).toEqual([1, 'Alice', fixedNow, fixedNow, '42', '42', 1]);
+  });
+
+  it('writes a column-storage association into its foreign-key column', async () => {
+    const db = customerFake({
+      associations: [
+        {
+          association_name: 'Customer_Order',
+          table_name: 'customer',
+          parent_column_name: 'id',
+          child_column_name: 'customer_order',
+          storage_format: 1,
+        },
+      ],
+      columns: [...customerColumns, { column_name: 'customer_order', data_type: 'bigint' }],
+    });
+
+    await directInsert(db, 'Customer', [{ Name: 'Alice', Customer_Order: '26740122787512798' }], 42n, {
+      now: fixedNow,
+      random: () => 1n,
+    });
+
+    const insert = statement(db, 'INSERT INTO');
+    expect(insert.sql).toContain('[customer_order]');
+    expect(insert.params).toContain('26740122787512798');
+  });
+
+  it('refuses a junction association value, which cannot be written with the row', async () => {
+    const db = customerFake({
+      associations: [
+        {
+          association_name: 'Order_Product',
+          table_name: 'order_product',
+          parent_column_name: 'order_id',
+          child_column_name: 'product_id',
+          storage_format: 2,
+        },
+      ],
+    });
+
+    await expect(
+      directInsert(db, 'Customer', [{ Order_Product: '26740122787512798' }], 42n, { now: fixedNow }),
+    ).rejects.toThrow(/junction/);
+    expect(db.transactionLog).toEqual(['begin', 'rollback']);
+    expect(db.queries.some((query) => query.sql.startsWith('INSERT INTO'))).toBe(false);
+  });
+
+  it('rejects a non-numeric association target id', async () => {
+    const db = customerFake({
+      associations: [
+        {
+          association_name: 'Customer_Order',
+          table_name: 'customer',
+          parent_column_name: 'id',
+          child_column_name: 'customer_order',
+          storage_format: 1,
+        },
+      ],
+      columns: [...customerColumns, { column_name: 'customer_order', data_type: 'bigint' }],
+    });
+
+    await expect(
+      directInsert(db, 'Customer', [{ Customer_Order: 'not-an-id' }], 42n, { now: fixedNow }),
+    ).rejects.toThrow(/numeric target id/);
   });
 
   it('takes AutoNumber values from the sequence and advances it', async () => {

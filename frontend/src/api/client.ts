@@ -82,6 +82,8 @@ export interface AssociationMeta {
   table: string
   parentColumn: string
   childColumn: string
+  /** The FK column on this entity's table; empty when there is nothing to edit. */
+  column: string
 }
 
 /** Everything the UI needs for one entity (`GET /api/entities/:name`). */

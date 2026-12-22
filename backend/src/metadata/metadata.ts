@@ -34,6 +34,12 @@ export interface AssociationMeta {
   /** Empty when the association has no column on that side. */
   parentColumn: string;
   childColumn: string;
+  /**
+   * The foreign-key column on this entity's table, when the association is
+   * stored as a column there. Empty for junction storage and when the column
+   * lives on the other entity's table - nothing on this entity's row to edit.
+   */
+  column: string;
 }
 
 /** Everything the UI needs for one entity. */
@@ -69,6 +75,7 @@ interface AssociationRow {
   parent_column_name: string | null;
   child_column_name: string | null;
   storage_format: number | string;
+  entity_table: string;
 }
 
 interface IdentifierRow {
@@ -145,7 +152,7 @@ WHERE e.entity_name = ${param}`,
   );
 
   const associationRows = await db.query<AssociationRow>(
-    `SELECT a.association_name, a.table_name, a.parent_column_name, a.child_column_name, a.storage_format
+    `SELECT a.association_name, a.table_name, a.parent_column_name, a.child_column_name, a.storage_format, e.table_name AS entity_table
 FROM mendixsystem$association a
 JOIN mendixsystem$entity e ON a.parent_entity_id = e.id OR a.child_entity_id = e.id
 WHERE e.entity_name = ${param}
@@ -175,13 +182,22 @@ WHERE e.entity_name = ${param}`,
       autoNumber: Boolean(row.is_auto_number),
       sqlType: sqlTypes.get(row.column_name.toLowerCase()) ?? '',
     })),
-    associations: associationRows.map((row) => ({
-      name: row.association_name,
-      storage: toStorageFormat(row.storage_format),
-      table: row.table_name,
-      parentColumn: row.parent_column_name ?? '',
-      childColumn: row.child_column_name ?? '',
-    })),
+    associations: associationRows.map((row) => {
+      const storage = toStorageFormat(row.storage_format);
+      const childColumn = row.child_column_name ?? '';
+      // Verified against a real Mendix database: for column storage the FK
+      // lives on the parent entity's table (child_column_name holds the other
+      // entity's ids); a junction association has no column on either entity.
+      const onThisTable = row.table_name.toLowerCase() === row.entity_table.toLowerCase();
+      return {
+        name: row.association_name,
+        storage,
+        table: row.table_name,
+        parentColumn: row.parent_column_name ?? '',
+        childColumn,
+        column: storage === 1 && onThisTable ? childColumn : '',
+      };
+    }),
     shortId: toBigInt(identifier.short_id, 'short_id'),
     objectSequence: toBigInt(identifier.object_sequence, 'object_sequence'),
   };

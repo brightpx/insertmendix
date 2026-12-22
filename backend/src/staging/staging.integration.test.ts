@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { parseEnv } from 'node:util';
 import { afterAll, describe, expect, it } from 'vitest';
+import type { MendixDb } from '../db/MendixDb';
 import { MssqlMendixDb } from '../db/MssqlMendixDb';
 import { readStagingColumns, stageRows } from './staging';
 
@@ -33,6 +34,25 @@ if (envFile !== undefined) {
   }
 }
 
+/**
+ * The same database, but statements matching `failOn` throw instead of
+ * running - a deterministic failure in the middle of the transaction.
+ */
+function failingOn(inner: MendixDb, failOn: RegExp): MendixDb {
+  const wrap = (db: MendixDb): MendixDb => ({
+    dialect: db.dialect,
+    database: db.database,
+    query: (sql, params) => db.query(sql, params),
+    execute: (sql, params) => {
+      if (failOn.test(sql)) throw new Error('forced failure');
+      return db.execute(sql, params);
+    },
+    transaction: (work) => db.transaction((tx) => work(wrap(tx))),
+    close: () => db.close(),
+  });
+  return wrap(inner);
+}
+
 describe.skipIf(envFile === undefined)('staging (integration)', () => {
   const db = new MssqlMendixDb({
     dialect: 'sqlserver',
@@ -47,6 +67,7 @@ describe.skipIf(envFile === undefined)('staging (integration)', () => {
 
   afterAll(async () => {
     await db.execute('IF OBJECT_ID(N\'staging_InsertmendixProbe\', N\'U\') IS NOT NULL DROP TABLE [staging_InsertmendixProbe]');
+    await db.execute('IF OBJECT_ID(N\'staging_InsertmendixRollbackProbe\', N\'U\') IS NOT NULL DROP TABLE [staging_InsertmendixRollbackProbe]');
     await db.close();
   });
 
@@ -72,5 +93,21 @@ describe.skipIf(envFile === undefined)('staging (integration)', () => {
     await stageRows(db, 'InsertmendixProbe', [{ Email: 'x@example.com' }]);
 
     expect(await readStagingColumns(db, 'staging_InsertmendixProbe')).toEqual(['Email']);
+  });
+
+  it('rolls the created staging table back when an insert fails', async () => {
+    const table = 'staging_InsertmendixRollbackProbe';
+    // The same database, but the row insert throws: the DDL must roll back too.
+    const failing = failingOn(db, /^INSERT INTO/);
+
+    await expect(
+      stageRows(failing, 'InsertmendixRollbackProbe', [{ Name: 'Ann' }]),
+    ).rejects.toThrow('forced failure');
+
+    const rows = await db.query<{ n: number }>(
+      'SELECT COUNT(*) AS n FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_NAME = @p1',
+      [table],
+    );
+    expect(Number(rows[0]?.n)).toBe(0);
   });
 });

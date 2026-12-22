@@ -70,6 +70,22 @@ interface ColumnRow {
   data_type: string;
 }
 
+interface AssociationRow {
+  association_name: string;
+  table_name: string;
+  child_column_name: string | null;
+  storage_format: number | string;
+}
+
+/** An association as the insert needs it: where (if anywhere) it is editable. */
+interface AssociationTarget {
+  name: string;
+  /** 1 = stored as a column, 2 = stored in a junction table. */
+  storage: 1 | 2;
+  /** The FK column on this entity's table, for column storage on its side. */
+  column?: string;
+}
+
 interface SequenceRow {
   attribute_name: string;
   attribute_id: string;
@@ -110,6 +126,8 @@ interface InsertTarget {
   shortId: bigint;
   objectSequence: bigint;
   attributes: AttributeRow[];
+  /** Associations touching the entity: column ones on its side are editable. */
+  associations: AssociationTarget[];
   /** Lowercased column name -> the physical column, from INFORMATION_SCHEMA. */
   columns: Map<string, ColumnRow>;
   /** Attribute name -> its `mendixsystem$sequence` row (AutoNumber only). */
@@ -159,6 +177,14 @@ WHERE id = ${param(1)}`,
     throw new InsertRequestError(`Entity "${entityName}" has no id sequence`);
   }
 
+  const associationRows = await db.query<AssociationRow>(
+    `SELECT association_name, table_name, child_column_name, storage_format
+FROM mendixsystem$association
+WHERE parent_entity_id = ${param(1)} OR child_entity_id = ${param(1)}
+ORDER BY association_name`,
+    [entity.id],
+  );
+
   // The physical columns decide which managed columns exist and how boolean
   // values are stored; the Mendix metadata alone does not list them.
   const columnRows = await db.query<ColumnRow>(
@@ -183,6 +209,21 @@ WHERE a.entity_id = ${param(1)}`,
     shortId: toBigInt(identifier.short_id, 'short_id'),
     objectSequence: toBigInt(identifier.object_sequence, 'object_sequence'),
     attributes: attributeRows,
+    associations: associationRows.map((row) => {
+      const storage = Number(row.storage_format);
+      if (storage !== 1 && storage !== 2) {
+        throw new InsertRequestError(
+          `Unsupported association storage_format: ${String(row.storage_format)}`,
+        );
+      }
+      // The FK column of a column association sits on the parent entity's
+      // table; on any other side there is nothing to write in this row.
+      const column =
+        storage === 1 && row.table_name.toLowerCase() === entity.table_name.toLowerCase()
+          ? (row.child_column_name ?? '')
+          : '';
+      return { name: row.association_name, storage, ...(column === '' ? {} : { column }) };
+    }),
     columns: new Map(columnRows.map((row) => [row.column_name.toLowerCase(), row])),
     sequences: new Map(sequenceRows.map((row) => [row.attribute_name, row])),
   };
@@ -221,6 +262,19 @@ function coerceValue(attribute: AttributeRow, sqlType: string, raw: string | und
 }
 
 /**
+ * A target id typed for an association: a decimal Mendix id, or null when the
+ * cell is empty. Anything else is a request error, not a database error later.
+ */
+function coerceAssociationValue(name: string, raw: string | undefined): string | null {
+  if (raw === undefined || raw.trim() === '') return null;
+  const value = raw.trim();
+  if (!/^\d+$/.test(value)) {
+    throw new InsertRequestError(`Association "${name}" expects a numeric target id, got "${raw}"`);
+  }
+  return value;
+}
+
+/**
  * Reads the entity's metadata and sequence, then builds every statement a
  * direct insert would run - without running anything. The ids are a snapshot:
  * another writer may take the same sequence numbers before the caller
@@ -241,12 +295,26 @@ async function planInsert(
   const now = options.now ?? new Date();
   const ids = generateIds(target.shortId, target.objectSequence, rows.length, options.random);
   const attributes = new Map(target.attributes.map((attribute) => [attribute.attribute_name, attribute]));
+  const associations = new Map(target.associations.map((association) => [association.name, association]));
 
   for (const row of rows) {
     for (const [name, value] of Object.entries(row)) {
       // Untouched cells arrive as empty strings, not as a value.
-      if (value !== '' && !attributes.has(name)) {
+      if (value === '') continue;
+      if (attributes.has(name)) continue;
+      const association = associations.get(name);
+      if (association === undefined) {
         throw new InsertRequestError(`Unknown attribute "${name}" for entity "${entityName}"`);
+      }
+      if (association.storage === 2) {
+        throw new InsertRequestError(
+          `Association "${name}" is stored in a junction table; its row cannot be inserted with the entity`,
+        );
+      }
+      if (association.column === undefined) {
+        throw new InsertRequestError(
+          `Association "${name}" is not stored on table "${target.table}"`,
+        );
       }
     }
   }
@@ -311,6 +379,22 @@ async function planInsert(
     sources.set(column.column_name.toLowerCase(), {
       column: column.column_name,
       value: (row) => coerceValue(attribute, column.data_type, row[attribute.attribute_name]),
+    });
+  }
+
+  for (const association of target.associations) {
+    if (association.column === undefined) continue;
+    const hasValue = rows.some((row) => (row[association.name] ?? '') !== '');
+    if (!hasValue) continue;
+    const column = target.columns.get(association.column.toLowerCase());
+    if (column === undefined) {
+      throw new InsertRequestError(
+        `Association "${association.name}" has no column "${association.column}" in table "${target.table}"`,
+      );
+    }
+    sources.set(column.column_name.toLowerCase(), {
+      column: column.column_name,
+      value: (row) => coerceAssociationValue(association.name, row[association.name]),
     });
   }
 

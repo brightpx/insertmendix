@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { getEntity, type ConnectionRequest } from '../api/client'
+import { getEntity, type AssociationMeta, type ConnectionRequest } from '../api/client'
 import { ConnectionPanel } from '../components/ConnectionPanel'
 import { InsertPanel } from '../components/InsertPanel'
 import { PatchPanel } from '../components/PatchPanel'
@@ -22,6 +22,7 @@ export function HomePage() {
   const [databaseName, setDatabaseName] = useState('')
   const [selectedEntity, setSelectedEntity] = useState('')
   const [attributes, setAttributes] = useState<AttributeMeta[]>([])
+  const [associations, setAssociations] = useState<AssociationMeta[]>([])
   const [rows, setRows] = useState<RowDraft[]>([])
   const [systemUserId, setSystemUserId] = useState('')
   const [detailError, setDetailError] = useState('')
@@ -37,11 +38,13 @@ export function HomePage() {
       .then((detail) => {
         if (cancelled) return
         setAttributes(detail.attributes)
+        setAssociations(detail.associations)
         setDetailError('')
       })
       .catch((error: unknown) => {
         if (cancelled) return
         setAttributes([])
+        setAssociations([])
         setDetailError(errorMessage(error))
       })
     return () => {
@@ -54,6 +57,7 @@ export function HomePage() {
     setDatabaseName(connection.database)
     setSelectedEntity('')
     setAttributes([])
+    setAssociations([])
     setRows([])
     setSystemUserId('')
     setDetailError('')
@@ -63,6 +67,7 @@ export function HomePage() {
     setSelectedEntity(entityName)
     // Rows belong to one entity's attribute shape; never carry them across.
     setAttributes([])
+    setAssociations([])
     setRows([])
     setDetailError('')
   }
@@ -87,7 +92,12 @@ export function HomePage() {
 
       {selectedEntity !== '' && (
         <>
-          <RowsEditor attributes={attributes} rows={rows} onChange={setRows} />
+          <RowsEditor
+            attributes={attributes}
+            associations={associations}
+            rows={rows}
+            onChange={setRows}
+          />
           <InsertPanel
             entity={selectedEntity}
             attributes={attributes}

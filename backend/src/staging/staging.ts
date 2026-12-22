@@ -75,6 +75,7 @@ export interface StageResult {
  * Values are parameterized; an empty cell becomes NULL, the same "not set"
  * meaning it has on the direct insert path. The table is dropped first, so a
  * second stage of the same entity never mixes old rows or old columns in.
+ * Everything runs in one transaction: a failed insert leaves no staging table.
  */
 export async function stageRows(
   db: MendixDb,
@@ -87,21 +88,26 @@ export async function stageRows(
   }
   const table = stagingTableName(entity);
 
-  for (const statement of createStagingTableSql(db.dialect, table, columns)) {
-    await db.execute(statement);
-  }
+  // The DDL and the inserts are one unit: a failure halfway must not leave a
+  // half-populated staging table that Show script / Run mxcli would import.
+  // Both drivers support transactional DDL, so the created table rolls back too.
+  return db.transaction(async (tx) => {
+    for (const statement of createStagingTableSql(tx.dialect, table, columns)) {
+      await tx.execute(statement);
+    }
 
-  const values = rows.map((row) =>
-    columns.map((column) => {
-      const value = row[column];
-      return value === undefined || value === '' ? null : value;
-    }),
-  );
-  for (const statement of insertManyStatements(db.dialect, table, columns, values)) {
-    await db.execute(statement.sql, statement.params);
-  }
+    const values = rows.map((row) =>
+      columns.map((column) => {
+        const value = row[column];
+        return value === undefined || value === '' ? null : value;
+      }),
+    );
+    for (const statement of insertManyStatements(tx.dialect, table, columns, values)) {
+      await tx.execute(statement.sql, statement.params);
+    }
 
-  return { table, rows: rows.length };
+    return { table, rows: rows.length };
+  });
 }
 
 /**

@@ -1,4 +1,5 @@
 import { useId, useState } from 'react'
+import type { AssociationMeta } from '../api/client'
 import { attributeKind, type AttributeKind, type AttributeMeta, type RowDraft } from '../types'
 
 /** Upper bound for a single bulk add; more rows at once is a mistake, not a plan. */
@@ -6,6 +7,8 @@ const MAX_BULK_ROWS = 1000
 
 interface RowsEditorProps {
   attributes: AttributeMeta[]
+  /** The entity's associations; only column storage on this table is editable. */
+  associations?: AssociationMeta[]
   rows: RowDraft[]
   onChange: (rows: RowDraft[]) => void
   /** Known enumeration values per attribute name. */
@@ -117,20 +120,46 @@ function CellInput({ attribute, label, value, options, onChange }: CellInputProp
 }
 
 /**
- * The editable rows table: one typed column per attribute, plus add, bulk add
- * and delete. It is controlled - every change is reported as a fresh array so
- * the parent owns the rows and their keys.
+ * The editable rows table: one typed column per attribute, one target-id
+ * column per column-storage association on this table, plus add, bulk add and
+ * delete. It is controlled - every change is reported as a fresh array so the
+ * parent owns the rows and their keys.
  */
-export function RowsEditor({ attributes, rows, onChange, options = {} }: RowsEditorProps) {
+export function RowsEditor({
+  attributes,
+  associations = [],
+  rows,
+  onChange,
+  options = {},
+}: RowsEditorProps) {
   const headingId = useId()
   const bulkId = useId()
   const [bulk, setBulk] = useState('1')
+
+  // Only an association whose FK column is on this entity's table can be
+  // written with the row; junction tables are separate rows.
+  const editableAssociations = associations.filter(
+    (association) => association.storage === 1 && association.column !== '',
+  )
+  const junctionAssociations = associations.filter((association) => association.storage === 2)
+  const hasInputs =
+    attributes.length > 0 || editableAssociations.length > 0 || junctionAssociations.length > 0
 
   function updateCell(rowKey: string, attributeName: string, value: string) {
     onChange(
       rows.map((row) =>
         row.key === rowKey
           ? { ...row, values: { ...row.values, [attributeName]: value } }
+          : row,
+      ),
+    )
+  }
+
+  function updateAssociation(rowKey: string, associationName: string, value: string) {
+    onChange(
+      rows.map((row) =>
+        row.key === rowKey
+          ? { ...row, associations: { ...row.associations, [associationName]: value } }
           : row,
       ),
     )
@@ -148,7 +177,7 @@ export function RowsEditor({ attributes, rows, onChange, options = {} }: RowsEdi
     <section className="panel rows-editor" aria-labelledby={headingId}>
       <h2 id={headingId}>Rows</h2>
 
-      {attributes.length === 0 ? (
+      {!hasInputs ? (
         <p className="rows-hint">Select an entity to edit its rows.</p>
       ) : (
         <>
@@ -158,6 +187,11 @@ export function RowsEditor({ attributes, rows, onChange, options = {} }: RowsEdi
                 {attributes.map((attribute) => (
                   <th key={attribute.name} scope="col">
                     {attribute.name}
+                  </th>
+                ))}
+                {editableAssociations.map((association) => (
+                  <th key={association.name} scope="col">
+                    {association.name}
                   </th>
                 ))}
                 <th scope="col">Actions</th>
@@ -177,6 +211,20 @@ export function RowsEditor({ attributes, rows, onChange, options = {} }: RowsEdi
                       />
                     </td>
                   ))}
+                  {editableAssociations.map((association) => (
+                    <td key={association.name}>
+                      <input
+                        aria-label={`${association.name} row ${rowIndex + 1}`}
+                        type="text"
+                        inputMode="numeric"
+                        placeholder="Target id"
+                        value={row.associations?.[association.name] ?? ''}
+                        onChange={(event) =>
+                          updateAssociation(row.key, association.name, event.target.value)
+                        }
+                      />
+                    </td>
+                  ))}
                   <td>
                     <button
                       type="button"
@@ -190,6 +238,13 @@ export function RowsEditor({ attributes, rows, onChange, options = {} }: RowsEdi
               ))}
             </tbody>
           </table>
+
+          {junctionAssociations.length > 0 && (
+            <p className="rows-hint">
+              Junction associations are read-only here (their rows live in a separate
+              table): {junctionAssociations.map((association) => association.name).join(', ')}
+            </p>
+          )}
 
           <div className="rows-actions">
             <button type="button" onClick={() => addRows(1)}>

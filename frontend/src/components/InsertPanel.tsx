@@ -73,9 +73,18 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
 
-/** Rows as the API takes them: values only, keyed by attribute name. */
+/** Rows as the staging path takes them: attribute values only. */
 function rowValues(rows: RowDraft[]): Record<string, string>[] {
   return rows.map((row) => row.values)
+}
+
+/**
+ * Rows as the direct insert path takes them: attribute and association values
+ * together, keyed by name. Only the direct path can write associations; the
+ * mxcli import maps attributes.
+ */
+function directRowValues(rows: RowDraft[]): Record<string, string>[] {
+  return rows.map((row) => ({ ...row.values, ...row.associations }))
 }
 
 /**
@@ -136,7 +145,7 @@ export function InsertPanel({
     }
     let cancelled = false
     const timer = setTimeout(() => {
-      previewSql(entity, rowValues(rows), systemUserId.trim())
+      previewSql(entity, directRowValues(rows), systemUserId.trim())
         .then((result) => {
           if (cancelled) return
           setPreview({ entity, rows, systemUserId, result, error: '' })
@@ -172,7 +181,7 @@ export function InsertPanel({
     setInsertError('')
     setInsertResult(null)
     try {
-      setInsertResult(await insertRows(entity, rowValues(rows), systemUserId.trim(), confirmName))
+      setInsertResult(await insertRows(entity, directRowValues(rows), systemUserId.trim(), confirmName))
     } catch (error) {
       setInsertError(errorMessage(error))
     } finally {

@@ -21,7 +21,7 @@ npm install
 npm run dev
 ```
 
-- Backend: http://localhost:4000 (`GET /api/health` → `{ "status": "UP" }`)
+- Backend: http://127.0.0.1:4000 (`GET /api/health` → `{ "status": "UP" }`)
 - Frontend: the Vite dev server, which proxies `/api` to the backend
 
 ## Feature inventory (v1)
@@ -43,9 +43,14 @@ npm run dev
 ### Rows editor
 
 - One typed column per attribute: text (with the attribute's max length), number,
-  boolean (select), date, enumeration (the distinct existing values as a select,
-  free text when the column has none yet) and unsupported types (binary, hash
-  string) rendered disabled.
+  boolean (select), date and unsupported types (binary, hash string) rendered
+  disabled. Enumeration values are free text in v1: telling an enum from a plain
+  varchar needs the Mendix model, which the direct database path deliberately
+  never reads, so no enum detection is wired in.
+- One target-id column per column-storage association whose foreign key is on
+  the entity's table; the direct insert writes it into that FK column. Junction
+  associations are listed read-only with a note (their junction row is not part
+  of the entity row), and the mxcli import path imports attributes only.
 - Add row, add N empty rows (1-1000 at a time), delete row.
 - An empty cell means "not set": the column is left to the database on the direct
   path and becomes `NULL` when staging.
@@ -140,9 +145,10 @@ database.
   specialization and a base entity that has specializations, because the ids are
   shared across the inheritance chain and one entity's patch cannot rewrite them
   safely.
-- **Junction associations are read-only.** The rows editor edits attributes only;
-  junction-table rows can be rewritten by the patch paths but are not edited or
-  inserted by hand.
+- **Junction associations are read-only.** Column-storage associations are
+  editable as a target-id column; a junction association's rows live in a
+  separate table, so they are shown with a note and can be rewritten by the
+  patch paths but are not edited or inserted by hand.
 - **SQL patch reference rewriting is forward-only.** A reference that appears
   before the INSERT of the object it points at is not rewritten (the mapping is
   built in file order).

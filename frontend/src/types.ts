@@ -31,6 +31,12 @@ export interface AttributeMeta {
 export interface RowDraft {
   key: string
   values: Record<string, string>
+  /**
+   * Values for column-storage associations, keyed by association name. Kept
+   * apart from the attribute values because only the direct insert can write
+   * them - the mxcli import path maps attributes.
+   */
+  associations?: Record<string, string>
 }
 
 /** SQL types whose values are true/false (SQL Server bit, PostgreSQL boolean). */

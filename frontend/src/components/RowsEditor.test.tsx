@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, within } from '@testing-library/react'
 import { useState } from 'react'
 import { describe, expect, it, vi } from 'vitest'
+import type { AssociationMeta } from '../api/client'
 import { attributeKind, type AttributeMeta, type RowDraft } from '../types'
 import { RowsEditor } from './RowsEditor'
 
@@ -16,18 +17,32 @@ function attribute(overrides: Partial<AttributeMeta> = {}): AttributeMeta {
   }
 }
 
+function association(overrides: Partial<AssociationMeta> = {}): AssociationMeta {
+  return {
+    name: 'MyModule.Customer_Order',
+    storage: 1,
+    table: 'customer',
+    parentColumn: 'id',
+    childColumn: 'customer_order',
+    column: 'customer_order',
+    ...overrides,
+  }
+}
+
 interface HostProps {
   attributes: AttributeMeta[]
+  associations?: AssociationMeta[]
   options?: Record<string, string[]>
   onRows?: (rows: RowDraft[]) => void
 }
 
 /** RowsEditor is controlled: the host keeps the rows so every edit round-trips. */
-function Host({ attributes, options, onRows }: HostProps) {
+function Host({ attributes, associations, options, onRows }: HostProps) {
   const [rows, setRows] = useState<RowDraft[]>([])
   return (
     <RowsEditor
       attributes={attributes}
+      associations={associations}
       options={options}
       rows={rows}
       onChange={(next) => {
@@ -164,6 +179,43 @@ describe('RowsEditor', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Add row' }))
 
     expect(screen.getByLabelText('Colour row 1').tagName).toBe('INPUT')
+  })
+
+  it('renders a target-id input per column-storage association and reports it separately', () => {
+    const onRows = vi.fn()
+    render(
+      <Host
+        attributes={[attribute()]}
+        associations={[
+          association(),
+          association({
+            name: 'MyModule.Order_Product',
+            storage: 2,
+            table: 'order_product',
+            parentColumn: 'order_id',
+            childColumn: 'product_id',
+            column: '',
+          }),
+        ]}
+        onRows={onRows}
+      />,
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add row' }))
+    fireEvent.change(screen.getByLabelText('MyModule.Customer_Order row 1'), {
+      target: { value: '26740122787512798' },
+    })
+
+    expect(lastRows(onRows)[0].associations).toEqual({
+      'MyModule.Customer_Order': '26740122787512798',
+    })
+    // Association values never mix into the attribute values.
+    expect(lastRows(onRows)[0].values).toEqual({})
+    // A junction association has no column on this row: a note, not an input.
+    expect(screen.queryByLabelText('MyModule.Order_Product row 1')).not.toBeInTheDocument()
+    expect(screen.getByText(/Junction associations are read-only/)).toHaveTextContent(
+      'MyModule.Order_Product',
+    )
   })
 
   it('reports a boolean choice as its string value', () => {

@@ -65,6 +65,7 @@ describe('metadata', () => {
               parent_column_name: '',
               child_column_name: 'customer_id',
               storage_format: 1,
+              entity_table: 'customer',
             },
             {
               association_name: 'Order_Product',
@@ -72,6 +73,15 @@ describe('metadata', () => {
               parent_column_name: 'order_id',
               child_column_name: 'product_id',
               storage_format: 2,
+              entity_table: 'customer',
+            },
+            {
+              association_name: 'Customer_Address',
+              table_name: 'customer',
+              parent_column_name: 'id',
+              child_column_name: 'customer_address',
+              storage_format: 1,
+              entity_table: 'customer',
             },
           ],
         ],
@@ -99,6 +109,8 @@ describe('metadata', () => {
         table: 'order',
         parentColumn: '',
         childColumn: 'customer_id',
+        // The FK is on Order's table, not Customer's: nothing to edit here.
+        column: '',
       },
       {
         name: 'Order_Product',
@@ -106,6 +118,16 @@ describe('metadata', () => {
         table: 'order_product',
         parentColumn: 'order_id',
         childColumn: 'product_id',
+        column: '',
+      },
+      {
+        name: 'Customer_Address',
+        storage: 1,
+        table: 'customer',
+        parentColumn: 'id',
+        childColumn: 'customer_address',
+        // Column storage on this entity's table: the rows editor can edit it.
+        column: 'customer_address',
       },
     ]);
     expect(db.queries).toHaveLength(4);

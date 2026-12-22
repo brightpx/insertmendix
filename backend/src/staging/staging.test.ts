@@ -107,6 +107,26 @@ describe('stageRows', () => {
     const db = stagingFake();
     await expect(stageRows(db, 'Customer', [])).rejects.toThrow();
   });
+
+  it('rolls the created table back when an insert fails', async () => {
+    const db = fakeMendixDb(
+      new Map<SqlPattern, unknown[]>([
+        [/^DROP TABLE|^IF OBJECT_ID/, []],
+        [/^CREATE TABLE/, []],
+        [/^INSERT INTO/, []],
+      ]),
+      'sqlserver',
+      { failOn: /^INSERT INTO/ },
+    );
+
+    await expect(stageRows(db, 'Customer', [{ Name: 'Ann' }])).rejects.toThrow();
+
+    // The DDL ran, but inside the transaction that rolled back - nothing of it
+    // survives, so no half-populated staging table is left to import.
+    expect(db.queries.some((query) => query.sql.startsWith('CREATE TABLE'))).toBe(true);
+    expect(db.transactionLog).toEqual(['begin', 'rollback']);
+    expect(db.committedQueries).toEqual([]);
+  });
 });
 
 describe('readStagingColumns', () => {
