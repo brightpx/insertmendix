@@ -1,0 +1,84 @@
+import { fireEvent, render, screen } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { PatchSqlPanel } from './PatchSqlPanel'
+
+/** A minimal fetch Response: the API client only reads ok, status and json(). */
+function jsonResponse(body: unknown, status = 200): Response {
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    json: async () => body,
+  } as Response
+}
+
+/** Routes fetch calls by path fragment; an unmatched path fails the test loudly. */
+function mockFetch(routes: Record<string, (body?: unknown) => unknown>) {
+  const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+    const path = String(url)
+    for (const [fragment, handler] of Object.entries(routes)) {
+      if (path.includes(fragment)) {
+        const body = init?.body === undefined ? undefined : JSON.parse(String(init.body))
+        return jsonResponse(handler(body))
+      }
+    }
+    return jsonResponse({ error: `unexpected request: ${path}` }, 500)
+  })
+  vi.stubGlobal('fetch', fetchMock)
+  return fetchMock
+}
+
+/** A .sql file as the file input hands it over. */
+function sqlFile(text: string): File {
+  return new File([text], 'data.sql', { type: 'text/plain' })
+}
+
+describe('PatchSqlPanel', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('Execute is disabled until the name matches', async () => {
+    mockFetch({
+      // The run path first: it contains the patch path as a prefix.
+      '/api/sql/patch/run': () => ({ executed: 2 }),
+      '/api/sql/patch': () => ({
+        patchedSql: 'INSERT INTO [parent] ([id]) VALUES (222);',
+        mapping: [{ entity: 'MyModule.Parent', oldId: '111', newId: '222' }],
+        unparsed: 0,
+      }),
+    })
+    render(<PatchSqlPanel databaseName="mendix" />)
+
+    fireEvent.change(screen.getByLabelText('SQL file'), {
+      target: { files: [sqlFile('INSERT INTO [parent] ([id]) VALUES (111);')] },
+    })
+
+    // The mapping and the corrected file appear once the patch answers.
+    expect(await screen.findByText('111')).toBeInTheDocument()
+    expect(screen.getByText('222')).toBeInTheDocument()
+    expect(screen.getByText('INSERT INTO [parent] ([id]) VALUES (222);')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /Download/ })).toBeInTheDocument()
+
+    const execute = screen.getByRole('button', { name: 'Execute' })
+    expect(execute).toBeDisabled()
+
+    fireEvent.change(screen.getByLabelText('Confirm database name'), {
+      target: { value: 'mendix' },
+    })
+    expect(execute).toBeEnabled()
+
+    fireEvent.click(execute)
+    expect(await screen.findByText('Executed 2 statements.')).toBeInTheDocument()
+  })
+
+  it('shows the server error when the file cannot be patched', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => jsonResponse({ error: 'Not connected' }, 409)))
+    render(<PatchSqlPanel databaseName="mendix" />)
+
+    fireEvent.change(screen.getByLabelText('SQL file'), {
+      target: { files: [sqlFile('SELECT 1;')] },
+    })
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Not connected')
+  })
+})

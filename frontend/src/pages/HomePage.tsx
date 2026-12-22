@@ -3,6 +3,7 @@ import { getEntity, type ConnectionRequest } from '../api/client'
 import { ConnectionPanel } from '../components/ConnectionPanel'
 import { InsertPanel } from '../components/InsertPanel'
 import { PatchPanel } from '../components/PatchPanel'
+import { PatchSqlPanel } from '../components/PatchSqlPanel'
 import { RowsEditor } from '../components/RowsEditor'
 import type { AttributeMeta, RowDraft } from '../types'
 
@@ -73,6 +74,8 @@ export function HomePage() {
         <p>Connect to a Mendix database and pick an entity to work with.</p>
       </header>
       <ConnectionPanel onConnected={handleConnected} onEntitySelected={handleEntitySelected} />
+
+      {databaseName !== '' && <PatchSqlPanel databaseName={databaseName} />}
 
       {detailError !== '' && (
         <section className="panel" aria-label="Entity error">

@@ -205,7 +205,17 @@
 }
 
 .insert-panel button,
-.patch-panel button {
+.patch-panel button,
+.patch-sql-panel button {
   font: inherit;
   padding: 6px 16px;
+}
+
+.patch-sql-panel h3 {
+  margin: 20px 0 8px;
+}
+
+.download-link {
+  display: inline-block;
+  margin: 8px 0 16px;
 }

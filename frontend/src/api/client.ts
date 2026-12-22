@@ -236,3 +236,42 @@ export function runPatch(entity: string, confirmDatabaseName: string): Promise<P
     body: JSON.stringify({ entity, confirmDatabaseName }),
   })
 }
+
+/** One old id replaced in an uploaded SQL file, with the object it belongs to. */
+export interface SqlPatchMapping {
+  entity: string
+  oldId: string
+  newId: string
+}
+
+/** The corrected SQL file and everything that was changed in it. */
+export interface SqlPatchResult {
+  patchedSql: string
+  mapping: SqlPatchMapping[]
+  /** Statements that were passed through unchanged. */
+  unparsed: number
+}
+
+/** Validates and repairs the Mendix ids in an uploaded SQL file; never writes. */
+export function patchSqlFile(sql: string): Promise<SqlPatchResult> {
+  return request<SqlPatchResult>('/sql/patch', {
+    method: 'POST',
+    body: JSON.stringify({ sql }),
+  })
+}
+
+/** What executing the patched file ran. */
+export interface SqlPatchRunResult {
+  executed: number
+}
+
+/** Runs the patched SQL in one transaction; the database name must be typed to confirm. */
+export function runPatchedSql(
+  sql: string,
+  confirmDatabaseName: string,
+): Promise<SqlPatchRunResult> {
+  return request<SqlPatchRunResult>('/sql/patch/run', {
+    method: 'POST',
+    body: JSON.stringify({ sql, confirmDatabaseName }),
+  })
+}
