@@ -314,17 +314,17 @@ ORDER BY association_name`,
 }
 
 /** Entities whose ids the Mendix account tables reference. */
-const ACCOUNT_ENTITIES = new Set(['system.user', 'system.account']);
+export const ACCOUNT_ENTITIES = new Set(['system.user', 'system.account']);
 
 /** Columns outside the model's associations that hold account ids. */
-const SYSTEM_ACCOUNT_COLUMNS: readonly ReferenceColumn[] = [
+export const SYSTEM_ACCOUNT_COLUMNS: readonly ReferenceColumn[] = [
   { table: 'mendixsystem$property', column: 'account_id' },
   { table: 'account_role', column: 'account_id' },
   { table: 'password_reset_token', column: 'user_id' },
 ];
 
 /** Owner/changed-by columns newer Mendix versions store without an association row. */
-const ACCOUNT_OWNER_COLUMNS = ['owner_id', 'changed_by_id'];
+export const ACCOUNT_OWNER_COLUMNS = ['owner_id', 'changed_by_id'];
 
 /** Whether the entity is one whose ids the account tables reference. */
 function isAccountLike(entityName: string): boolean {
