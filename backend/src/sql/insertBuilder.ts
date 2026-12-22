@@ -53,7 +53,24 @@ export function insertSql(
   return { sql, params };
 }
 
-/** Builds a multi-row INSERT with every value parameterized. */
+/** Row and parameter caps applied when splitting a multi-row insert. */
+export interface InsertLimits {
+  /** Maximum rows per statement; SQL Server allows 1000 in a VALUES clause. */
+  maxRows?: number;
+  /** Maximum parameters per statement; SQL Server allows 2100. */
+  maxParams?: number;
+}
+
+/** SQL Server's VALUES-clause row cap. */
+const DEFAULT_MAX_ROWS = 1000;
+/** Well under SQL Server's 2100-parameter cap, and far under PostgreSQL's. */
+const DEFAULT_MAX_PARAMS = 2000;
+
+/**
+ * Builds a multi-row INSERT with every value parameterized. One statement,
+ * however many rows - use {@link insertManyStatements} for batches that may
+ * exceed the database's limits.
+ */
 export function insertManySql(
   dialect: Dialect,
   table: string,
@@ -76,4 +93,48 @@ export function insertManySql(
     return tuple;
   });
   return { sql: `${insertHead(dialect, table, columns)}${tuples.join(', ')}`, params };
+}
+
+/**
+ * Splits a multi-row insert into statements that each stay within the
+ * database's limits: at most `maxRows` rows (default 1000, SQL Server's
+ * VALUES cap) and `maxParams` parameters (default 2000, under SQL Server's
+ * 2100 cap and far below PostgreSQL's 65535). Every statement is a complete
+ * INSERT with its own parameter numbering starting at 1, and the statements
+ * together cover the rows in order.
+ */
+export function insertManyStatements(
+  dialect: Dialect,
+  table: string,
+  columns: string[],
+  rows: unknown[][],
+  limits: InsertLimits = {},
+): InsertStatement[] {
+  const maxRows = limits.maxRows ?? DEFAULT_MAX_ROWS;
+  const maxParams = limits.maxParams ?? DEFAULT_MAX_PARAMS;
+  if (!Number.isInteger(maxRows) || maxRows < 1) {
+    throw new RangeError(`maxRows must be a positive integer, got ${maxRows}`);
+  }
+  if (!Number.isInteger(maxParams) || maxParams < 1) {
+    throw new RangeError(`maxParams must be a positive integer, got ${maxParams}`);
+  }
+  if (columns.length === 0) {
+    throw new Error('insertManyStatements requires at least one column');
+  }
+  if (rows.length === 0) {
+    throw new Error('insertManyStatements requires at least one row');
+  }
+  if (columns.length > maxParams) {
+    throw new Error(
+      `a single row needs ${columns.length} parameters, above the limit of ${maxParams}`,
+    );
+  }
+  const rowsPerStatement = Math.min(maxRows, Math.floor(maxParams / columns.length));
+  const statements: InsertStatement[] = [];
+  for (let start = 0; start < rows.length; start += rowsPerStatement) {
+    statements.push(
+      insertManySql(dialect, table, columns, rows.slice(start, start + rowsPerStatement)),
+    );
+  }
+  return statements;
 }

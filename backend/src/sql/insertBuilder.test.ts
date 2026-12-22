@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { quoteIdent } from './dialect';
-import { insertManySql, insertSql } from './insertBuilder';
+import { insertManySql, insertManyStatements, insertSql } from './insertBuilder';
 
 describe('quoteIdent', () => {
   it('quotes per dialect', () => {
@@ -92,5 +92,68 @@ describe('insertManySql', () => {
 
   it('rejects an empty row list', () => {
     expect(() => insertManySql('postgres', 't', ['a'], [])).toThrow();
+  });
+});
+
+describe('insertManyStatements', () => {
+  const rows = Array.from({ length: 2500 }, (_, index) => [index, `name-${index}`]);
+
+  it('splits 2500 rows into 3 statements', () => {
+    const statements = insertManyStatements('postgres', 't', ['id', 'name'], rows);
+    expect(statements).toHaveLength(3);
+    expect(statements.map((statement) => statement.params.length / 2)).toEqual([1000, 1000, 500]);
+  });
+
+  it('keeps every row and its order', () => {
+    const statements = insertManyStatements('postgres', 't', ['id', 'name'], rows);
+    const rebuilt = statements.flatMap((statement) => {
+      const chunk: unknown[][] = [];
+      for (let i = 0; i < statement.params.length; i += 2) {
+        chunk.push(statement.params.slice(i, i + 2));
+      }
+      return chunk;
+    });
+    expect(rebuilt).toEqual(rows);
+  });
+
+  it('never exceeds the parameter cap', () => {
+    const statements = insertManyStatements('sqlserver', 't', ['id', 'name'], rows);
+    for (const statement of statements) {
+      expect(statement.params.length).toBeLessThanOrEqual(2000);
+    }
+  });
+
+  it('restarts parameter numbering in every statement', () => {
+    const statements = insertManyStatements('postgres', 't', ['id', 'name'], rows);
+    for (const statement of statements) {
+      expect(statement.sql).toMatch(/VALUES \(\$1, \$2\)/);
+      expect(statement.sql).not.toMatch(/\$0\b/);
+    }
+  });
+
+  it('splits by parameters when rows are wide', () => {
+    const wideColumns = Array.from({ length: 10 }, (_, index) => `c${index}`);
+    const wideRows = Array.from({ length: 250 }, (_, row) =>
+      wideColumns.map((_, column) => row * 10 + column),
+    );
+    const statements = insertManyStatements('postgres', 't', wideColumns, wideRows);
+    expect(statements.map((statement) => statement.params.length)).toEqual([2000, 500]);
+  });
+
+  it('honours custom limits', () => {
+    const statements = insertManyStatements('postgres', 't', ['id', 'name'], rows.slice(0, 5), {
+      maxRows: 2,
+    });
+    expect(statements.map((statement) => statement.params.length / 2)).toEqual([2, 2, 1]);
+  });
+
+  it('rejects a single row wider than the parameter cap', () => {
+    expect(() =>
+      insertManyStatements('postgres', 't', ['a', 'b', 'c'], [[1, 2, 3]], { maxParams: 2 }),
+    ).toThrow();
+  });
+
+  it('rejects an empty row list', () => {
+    expect(() => insertManyStatements('postgres', 't', ['a'], [])).toThrow();
   });
 });
