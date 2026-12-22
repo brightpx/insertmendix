@@ -1,8 +1,57 @@
 import express from 'express';
+import { createConnectionRouter, type ConnectFactory } from './api/connectionRoutes';
+import { SessionStore } from './api/sessionStore';
+import type { MendixDb } from './db/MendixDb';
+import { MssqlMendixDb } from './db/MssqlMendixDb';
+import { PgMendixDb } from './db/PgMendixDb';
 
-export function createApp(): express.Express {
+export interface AppOptions {
+  /**
+   * Opens the database for a connection request. Defaults to a real
+   * pg/mssql connection; tests inject a fake.
+   */
+  connect?: ConnectFactory;
+}
+
+/**
+ * Opens a real connection and proves it works before any metadata is read:
+ * both pools connect lazily, so without this probe a wrong host would only
+ * surface on the first catalog query.
+ */
+const connectToMendixDb: ConnectFactory = async (config) => {
+  const db: MendixDb =
+    config.dialect === 'postgres' ? new PgMendixDb(config) : new MssqlMendixDb(config);
+  try {
+    await db.query('SELECT 1');
+  } catch (error) {
+    await db.close().catch(() => undefined);
+    throw error;
+  }
+  return db;
+};
+
+export function createApp(options: AppOptions = {}): express.Express {
   const app = express();
   app.use(express.json());
   app.get('/api/health', (_req, res) => res.json({ status: 'UP' }));
+  app.use(
+    '/api',
+    createConnectionRouter({
+      connect: options.connect ?? connectToMendixDb,
+      sessions: new SessionStore(),
+    }),
+  );
+  // Last resort: a JSON error instead of Express's HTML page with a stack.
+  app.use(
+    (error: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+      // express.json() marks a malformed body as a SyntaxError with status 400.
+      const status = (error as { status?: unknown }).status;
+      if (error instanceof SyntaxError && status === 400) {
+        res.status(400).json({ error: 'Invalid JSON body' });
+        return;
+      }
+      res.status(500).json({ error: 'Internal server error' });
+    },
+  );
   return app;
 }
