@@ -34,7 +34,7 @@ if (envFile !== undefined) {
   }
 }
 
-describe.skipIf(!process.env.host || !process.env.username)('MssqlMendixDb (integration)', () => {
+describe.skipIf(envFile === undefined)('MssqlMendixDb (integration)', () => {
   const db = new MssqlMendixDb({
     dialect: 'sqlserver',
     host: process.env.host!,

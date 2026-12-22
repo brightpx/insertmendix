@@ -3,6 +3,28 @@ import { quoteIdent } from '../sql/dialect';
 import type { ConnectionConfig, MendixDb } from './MendixDb';
 
 /**
+ * Creates the pg pool with the error guard every pool needs: when an idle
+ * client dies (DB restart, network blip, an admin killing sessions) `pg`
+ * emits `'error'` on the pool, and an EventEmitter without an `'error'`
+ * listener throws - taking the whole backend down. The pool already discards
+ * the broken client and opens a new one, so there is nothing to recover; the
+ * config (and its credentials) is deliberately never logged.
+ */
+export function createPgPool(config: ConnectionConfig): Pool {
+  const pool = new Pool({
+    host: config.host,
+    port: config.port,
+    database: config.database,
+    user: config.user,
+    password: config.password,
+  });
+  pool.on('error', () => {
+    // Handled: the pool replaces the failed client.
+  });
+  return pool;
+}
+
+/**
  * {@link MendixDb} over the `pg` driver.
  *
  * `config.schema`, when given, becomes the connection's `search_path`, so
@@ -17,13 +39,7 @@ export class PgMendixDb implements MendixDb {
   private readonly prepared = new WeakSet<PoolClient>();
 
   constructor(config: ConnectionConfig) {
-    this.pool = new Pool({
-      host: config.host,
-      port: config.port,
-      database: config.database,
-      user: config.user,
-      password: config.password,
-    });
+    this.pool = createPgPool(config);
     this.schema = config.schema;
   }
 

@@ -2,6 +2,31 @@ import sql from 'mssql';
 import type { ConnectionConfig, MendixDb } from './MendixDb';
 
 /**
+ * Creates the mssql pool with the error guard every pool needs: an idle
+ * connection error is emitted as `'error'` on the pool, and an EventEmitter
+ * without an `'error'` listener throws - taking the whole backend down. The
+ * pool replaces the failed connection, so there is nothing to recover; the
+ * config (and its credentials) is deliberately never logged.
+ */
+export function createMssqlPool(config: ConnectionConfig): sql.ConnectionPool {
+  const pool = new sql.ConnectionPool({
+    server: config.host,
+    port: config.port,
+    database: config.database,
+    user: config.user,
+    password: config.password,
+    options: {
+      // Mendix SQL Server instances commonly use a self-signed certificate.
+      trustServerCertificate: true,
+    },
+  });
+  pool.on('error', () => {
+    // Handled: the pool replaces the failed connection.
+  });
+  return pool;
+}
+
+/**
  * {@link MendixDb} over the `mssql` driver.
  *
  * The pool connects lazily on the first query. SQL Server has no per-session
@@ -16,17 +41,7 @@ export class MssqlMendixDb implements MendixDb {
   private connecting: Promise<sql.ConnectionPool> | null = null;
 
   constructor(config: ConnectionConfig) {
-    this.pool = new sql.ConnectionPool({
-      server: config.host,
-      port: config.port,
-      database: config.database,
-      user: config.user,
-      password: config.password,
-      options: {
-        // Mendix SQL Server instances commonly use a self-signed certificate.
-        trustServerCertificate: true,
-      },
-    });
+    this.pool = createMssqlPool(config);
   }
 
   async query<T>(sqlText: string, params?: unknown[]): Promise<T[]> {
