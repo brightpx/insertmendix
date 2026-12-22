@@ -34,6 +34,9 @@ npm run dev
 
 Per workspace: `npm run dev -w backend`, `npm test -w backend`, `npm run build -w frontend`, ...
 
+The frontend test script uses `--passWithNoTests` so the workspace stays green before its
+first test exists; drop that flag once frontend tests land (Task 6 of the foundation plan).
+
 ## Project layout
 
 ```
