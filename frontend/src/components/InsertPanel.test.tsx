@@ -177,6 +177,35 @@ describe('InsertPanel', () => {
     })
   })
 
+  it('hides the script and disables Run when an input changes after Show script', async () => {
+    mockFetch({
+      '/api/sql/preview': () => ({ sql: 'INSERT INTO [customer] ...', params: [], ids: [] }),
+      '/api/mxcli/script': () => ({ mdl: 'mdl 1;\nimport from source ...' }),
+    })
+    renderPanel()
+    fireEvent.click(screen.getByRole('tab', { name: 'mxcli' }))
+    fireEvent.change(screen.getByLabelText('Project path (.mpr)'), {
+      target: { value: 'D:/app/app.mpr' },
+    })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Show script' }))
+    expect(await screen.findByLabelText('Generated MDL')).toHaveValue('mdl 1;\nimport from source ...')
+    expect(screen.getByRole('button', { name: 'Run mxcli' })).toBeEnabled()
+
+    // The shown script belongs to the old request: the user must not be able
+    // to review one script and run another.
+    fireEvent.change(screen.getByLabelText('Project path (.mpr)'), {
+      target: { value: 'D:/other/app.mpr' },
+    })
+    expect(screen.queryByLabelText('Generated MDL')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Run mxcli' })).toBeDisabled()
+
+    // Regenerating for the new path makes it reviewable (and runnable) again.
+    fireEvent.click(screen.getByRole('button', { name: 'Show script' }))
+    expect(await screen.findByLabelText('Generated MDL')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Run mxcli' })).toBeEnabled()
+  })
+
   it('switches between the Direct and mxcli tabs', () => {
     mockFetch({})
     renderPanel({ rows: [] })

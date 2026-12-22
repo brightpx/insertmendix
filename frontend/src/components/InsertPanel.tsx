@@ -53,6 +53,21 @@ interface PreviewState {
   error: string
 }
 
+/**
+ * What the mxcli actions produced, tagged with the inputs it was produced for.
+ * It is only shown - and Run only offered - while those still match, so the
+ * user can never review one script and execute another.
+ */
+interface MxcliResults {
+  /** The request, as {@link mxcliRequestKey} serializes it. */
+  requestKey: string
+  /** The rows reference the results belong to (rows decide what was staged). */
+  rows: RowDraft[]
+  staged: StageResult | null
+  mdl: string
+  run: MxcliRunResult | null
+}
+
 /** One error as text, whatever was thrown. */
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
@@ -110,9 +125,7 @@ export function InsertPanel({
   const mendixEntity = mendixEntityEdit ?? entity
   const [projectPath, setProjectPath] = useState('')
   const [mxcliBusy, setMxcliBusy] = useState<MxcliBusy>('')
-  const [staged, setStaged] = useState<StageResult | null>(null)
-  const [script, setScript] = useState('')
-  const [runResult, setRunResult] = useState<MxcliRunResult | null>(null)
+  const [mxcliResults, setMxcliResults] = useState<MxcliResults | null>(null)
   const [mxcliError, setMxcliError] = useState('')
 
   // The preview is advisory and read-only: debounce it so typing in a cell does
@@ -176,15 +189,35 @@ export function InsertPanel({
     }
   }
 
+  // One key for everything the mxcli actions send. mxcliRequest builds its
+  // object in a fixed order, so the serialization is stable.
+  const mxcliRequestKey = JSON.stringify(mxcliRequest())
+  const currentMxcli =
+    mxcliResults !== null &&
+    mxcliResults.requestKey === mxcliRequestKey &&
+    mxcliResults.rows === rows
+      ? mxcliResults
+      : null
+
+  /** Records an action's output, keeping only the results that are still current. */
+  function recordMxcli(patch: Partial<Pick<MxcliResults, 'staged' | 'mdl' | 'run'>>) {
+    setMxcliResults({
+      requestKey: mxcliRequestKey,
+      rows,
+      staged: currentMxcli?.staged ?? null,
+      mdl: currentMxcli?.mdl ?? '',
+      run: currentMxcli?.run ?? null,
+      ...patch,
+    })
+  }
+
   async function handleStage() {
     setMxcliBusy('stage')
     setMxcliError('')
-    setStaged(null)
-    setRunResult(null)
-    // The staging table is rebuilt, so a script shown for the old one is stale.
-    setScript('')
     try {
-      setStaged(await stageRows(toConnectionRequest(staging), entity, rowValues(rows)))
+      const staged = await stageRows(toConnectionRequest(staging), entity, rowValues(rows))
+      // The staging table was rebuilt: the old script and run output are gone.
+      recordMxcli({ staged, mdl: '', run: null })
     } catch (error) {
       setMxcliError(errorMessage(error))
     } finally {
@@ -195,9 +228,9 @@ export function InsertPanel({
   async function handleShowScript() {
     setMxcliBusy('script')
     setMxcliError('')
-    setRunResult(null)
     try {
-      setScript((await mxcliScript(mxcliRequest())).mdl)
+      const mdl = (await mxcliScript(mxcliRequest())).mdl
+      recordMxcli({ mdl, run: null })
     } catch (error) {
       setMxcliError(errorMessage(error))
     } finally {
@@ -208,9 +241,9 @@ export function InsertPanel({
   async function handleRunMxcli() {
     setMxcliBusy('run')
     setMxcliError('')
-    setRunResult(null)
     try {
-      setRunResult(await mxcliRun(mxcliRequest()))
+      const run = await mxcliRun(mxcliRequest())
+      recordMxcli({ run })
     } catch (error) {
       setMxcliError(errorMessage(error))
     } finally {
@@ -378,7 +411,9 @@ export function InsertPanel({
             <button
               type="button"
               onClick={handleRunMxcli}
-              disabled={mxcliBusy !== '' || !targetReady || script === ''}
+              disabled={
+                mxcliBusy !== '' || !targetReady || currentMxcli === null || currentMxcli.mdl === ''
+              }
             >
               Run mxcli
             </button>
@@ -389,12 +424,13 @@ export function InsertPanel({
               {mxcliError}
             </p>
           )}
-          {staged !== null && (
+          {currentMxcli !== null && currentMxcli.staged !== null && (
             <p className="result-message">
-              Staged {staged.rows} {staged.rows === 1 ? 'row' : 'rows'} in {staged.table}.
+              Staged {currentMxcli.staged.rows} {currentMxcli.staged.rows === 1 ? 'row' : 'rows'} in{' '}
+              {currentMxcli.staged.table}.
             </p>
           )}
-          {script !== '' && (
+          {currentMxcli !== null && currentMxcli.mdl !== '' && (
             <div className="form-field script-field">
               <label htmlFor={scriptFieldId}>Generated MDL</label>
               <textarea
@@ -402,14 +438,14 @@ export function InsertPanel({
                 className="mdl-script"
                 readOnly
                 rows={12}
-                value={script}
+                value={currentMxcli.mdl}
               />
             </div>
           )}
-          {runResult !== null && (
+          {currentMxcli !== null && currentMxcli.run !== null && (
             <div className="mxcli-result">
-              <p className="result-message">Exit code: {runResult.exitCode}</p>
-              <pre className="mxcli-output">{runResult.output}</pre>
+              <p className="result-message">Exit code: {currentMxcli.run.exitCode}</p>
+              <pre className="mxcli-output">{currentMxcli.run.output}</pre>
             </div>
           )}
         </div>
