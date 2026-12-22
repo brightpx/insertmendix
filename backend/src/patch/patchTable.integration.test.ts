@@ -42,6 +42,8 @@ if (envFile !== undefined) {
 interface OverlayMetadata {
   entity: { id: string; entity_name: string; table_name: string; superentity_id: null };
   identifier: { id: string; short_id: string; object_sequence: string };
+  /** Rows of `mendixsystem$association` for the entity; none by default. */
+  associations?: unknown[];
 }
 
 /**
@@ -65,7 +67,7 @@ function metadataOverlay(
         return Promise.resolve([metadata.identifier] as T[]);
       }
       if (/FROM mendixsystem\$association/.test(sql)) {
-        return Promise.resolve([] as T[]);
+        return Promise.resolve((metadata.associations ?? []) as T[]);
       }
       return db.query<T>(sql, params);
     },
@@ -113,17 +115,27 @@ WHERE e.entity_name = @p1`,
     }
   });
 
-  it('rolls back the row updates when the sequence update fails', async () => {
+  it('rolls back the row and reference updates when the sequence update fails', async () => {
     const scratch = 'insertmendix_patchtest';
+    const junction = 'insertmendix_patchtest_junction';
     const good = encodeId(9501n, 1n, 0n);
     const bad = encodeId(9502n, 2n, 0n);
+    const other = encodeId(9600n, 7n, 3n);
 
+    await db.execute(`IF OBJECT_ID('[${junction}]') IS NOT NULL DROP TABLE [${junction}]`);
     await db.execute(`IF OBJECT_ID('[${scratch}]') IS NOT NULL DROP TABLE [${scratch}]`);
     await db.execute(`CREATE TABLE [${scratch}] ([id] bigint NOT NULL, [name] nvarchar(50))`);
+    await db.execute(
+      `CREATE TABLE [${junction}] ([id] bigint NOT NULL, [scratchid] bigint, [otherid] bigint)`,
+    );
     try {
       await db.execute(
         `INSERT INTO [${scratch}] ([id], [name]) VALUES (@p1, @p2), (@p3, @p4)`,
         [good.toString(), 'good', bad.toString(), 'bad'],
+      );
+      await db.execute(
+        `INSERT INTO [${junction}] ([id], [scratchid], [otherid]) VALUES (@p1, @p2, @p3)`,
+        [encodeId(9700n, 1n, 0n).toString(), bad.toString(), other.toString()],
       );
 
       const overlay = metadataOverlay(
@@ -136,6 +148,17 @@ WHERE e.entity_name = @p1`,
             superentity_id: null,
           },
           identifier: { id: 'scratch-entity', short_id: '9501', object_sequence: '3' },
+          // A junction row whose parent column references the patched entity.
+          associations: [
+            {
+              association_name: 'InsertmendixPatchTest_Other',
+              table_name: junction,
+              parent_entity_id: 'scratch-entity',
+              child_entity_id: 'other-entity',
+              parent_column_name: 'scratchid',
+              child_column_name: 'otherid',
+            },
+          ],
         },
         /UPDATE mendixsystem\$entityidentifier SET object_sequence/,
       );
@@ -144,8 +167,9 @@ WHERE e.entity_name = @p1`,
         'forced failure',
       );
 
-      // The bad row's id update ran inside the transaction, so surviving
-      // values would mean the rollback failed.
+      // The row and junction updates ran inside the transaction (the failure
+      // came later, at the sequence update), so surviving values would mean
+      // the rollback failed.
       const rows = await db.query<{ id: string; name: string }>(
         `SELECT id, name FROM [${scratch}] ORDER BY name`,
       );
@@ -153,7 +177,12 @@ WHERE e.entity_name = @p1`,
         { id: bad.toString(), name: 'bad' },
         { id: good.toString(), name: 'good' },
       ]);
+      const junctions = await db.query<{ scratchid: string }>(
+        `SELECT scratchid FROM [${junction}]`,
+      );
+      expect(junctions).toEqual([{ scratchid: bad.toString() }]);
     } finally {
+      await db.execute(`DROP TABLE [${junction}]`);
       await db.execute(`DROP TABLE [${scratch}]`);
     }
   });
