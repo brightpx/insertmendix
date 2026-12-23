@@ -26,9 +26,15 @@ export interface ConnectionStore {
   save(connections: SavedConnection[]): Promise<void>;
 }
 
-/** The default file: `data/connections.json` at the repository root. */
+/**
+ * The default file: `data/connections.json` at the repository root - or, in
+ * the packaged exe, next to the executable (the embedded snapshot cannot be
+ * written to, and the file must survive an exe update).
+ */
 export function defaultConnectionsFile(): string {
-  return path.resolve(__dirname, '../../../data/connections.json');
+  const packaged = (process as NodeJS.Process & { pkg?: unknown }).pkg !== undefined;
+  const base = packaged ? path.dirname(process.execPath) : path.resolve(__dirname, '../../..');
+  return path.join(base, 'data', 'connections.json');
 }
 
 function asRecord(value: unknown): Record<string, unknown> | undefined {

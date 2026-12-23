@@ -10,11 +10,18 @@
   "scripts": {
     "dev": "concurrently -n backend,frontend -c blue,magenta \"npm run dev --workspace backend\" \"npm run dev --workspace frontend\"",
     "start": "npm run build && npm run start --workspace backend",
+    "exe": "npm run build && node scripts/build-exe.mjs",
     "test": "npm run test --workspaces --if-present",
     "build": "npm run build --workspaces --if-present"
   },
+  "pkg": {
+    "assets": [
+      "frontend/dist/**/*"
+    ]
+  },
   "license": "UNLICENSED",
   "devDependencies": {
+    "@yao-pkg/pkg": "^6.27.0",
     "concurrently": "^10.1.0"
   }
 }

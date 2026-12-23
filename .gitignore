@@ -4,7 +4,6 @@ node_modules/
 # Build output
 dist/
 build/
-
 # Test and coverage output
 coverage/
 test-results/
