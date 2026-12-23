@@ -16,10 +16,28 @@ import { ConnectionFields } from './ConnectionFields'
 import { EntitySelect } from './EntitySelect'
 
 interface ConnectionPanelProps {
-  /** Called after a successful connect with the request that opened the session. */
-  onConnected?: (connection: ConnectionRequest) => void
+  /**
+   * Called after a successful connect with the request that opened the
+   * session and the saved name it connected under (when known).
+   */
+  onConnected?: (connection: ConnectionRequest, name?: string) => void
   /** Called when the selected entity changes; the empty string when the picker resets. */
   onEntitySelected?: (entityName: string) => void
+  /**
+   * Whether the add-connection form is shown. The page hides it once a
+   * connection is open and shows it again from the sidebar's Add button.
+   * Defaults to shown (the standalone form).
+   */
+  showForm?: boolean
+  /** The connected database's name, shown in the compact connected state. */
+  connectedDatabase?: string
+  /** Cancel was pressed while adding: the page may hide the form again. */
+  onCancelAdd?: () => void
+  /**
+   * Render the form as a centered popup over a backdrop (the page mode).
+   * The standalone panel (tests) keeps the plain in-page card.
+   */
+  asModal?: boolean
   /**
    * The connections saved for reuse in the sidebar. When omitted the panel
    * keeps its own list (how the standalone tests use it).
@@ -29,6 +47,13 @@ interface ConnectionPanelProps {
   onSavedConnectionsChange?: (saved: SavedConnection[]) => void
   /** A sidebar click asking this form to load a saved connection. */
   applyRequest?: ApplyConnectionRequest | null
+  /**
+   * The saved entry the form is editing, when it was opened with Edit: a
+   * successful save replaces that entry even if the name changed.
+   */
+  editingName?: string
+  /** A successful test: the page auto-saves the connection to the sidebar. */
+  onTestSucceeded?: (entry: SavedConnection) => void
 }
 
 /** The saved entry's label: the typed name, or the database when none was given. */
@@ -46,9 +71,15 @@ function savedName(name: string, value: ConnectionFormValue): string {
 export function ConnectionPanel({
   onConnected,
   onEntitySelected,
+  showForm = true,
+  connectedDatabase,
+  onCancelAdd,
+  asModal = false,
   savedConnections,
   onSavedConnectionsChange,
   applyRequest,
+  editingName,
+  onTestSucceeded,
 }: ConnectionPanelProps) {
   const headingId = useId()
   const nameFieldId = useId()
@@ -80,7 +111,7 @@ export function ConnectionPanel({
   }
 
   /** Opens the session for one set of settings and shows its entities. */
-  async function openConnection(value: ConnectionFormValue): Promise<boolean> {
+  async function openConnection(value: ConnectionFormValue, label?: string): Promise<boolean> {
     setConnecting(true)
     setError('')
     setTestResult('')
@@ -91,7 +122,7 @@ export function ConnectionPanel({
       const request = toConnectionRequest(value)
       const connected = await connect(request)
       setEntities(connected)
-      onConnected?.(request)
+      onConnected?.(request, label)
       const firstSelectable = connected.find((entity) => !entity.specialization)
       if (firstSelectable !== undefined) {
         selectEntity(firstSelectable.entityName)
@@ -108,9 +139,12 @@ export function ConnectionPanel({
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const label = savedName(name, connection)
-    const opened = await openConnection(connection)
+    const opened = await openConnection(connection, label)
     if (opened && label !== '') {
-      const next = [...saved.filter((entry) => entry.name !== label), { name: label, value: connection }]
+      const next = [
+        ...saved.filter((entry) => entry.name !== label && entry.name !== editingName),
+        { name: label, value: connection },
+      ]
       if (onSavedConnectionsChange !== undefined) {
         onSavedConnectionsChange(next)
       } else {
@@ -128,6 +162,10 @@ export function ConnectionPanel({
       setTestResult(
         `Connection successful: ${connection.host}:${connection.port}/${connection.database}`,
       )
+      const label = savedName(name, connection)
+      if (label !== '') {
+        onTestSucceeded?.({ name: label, value: connection })
+      }
     } catch (testError) {
       setError(errorText(testError))
     } finally {
@@ -140,6 +178,7 @@ export function ConnectionPanel({
     setName('')
     setError('')
     setTestResult('')
+    onCancelAdd?.()
   }
 
   // A sidebar click loads the saved settings into this form (and connects
@@ -154,7 +193,7 @@ export function ConnectionPanel({
     setTestResult('')
     setError('')
     if (applyRequest.connect) {
-      void openConnection(applyRequest.value)
+      void openConnection(applyRequest.value, applyRequest.name)
     }
     // openConnection reads only its argument and stable setters by design.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -162,10 +201,34 @@ export function ConnectionPanel({
 
   const busy = connecting || testing
 
-  return (
-    <section className="panel connection-panel" aria-labelledby={headingId}>
-      <h2 id={headingId}>Connection</h2>
+  // Connected and not adding: no connection card in the page at all - only
+  // the entity picker stays, so the work can continue. The form lives in a
+  // popup the sidebar's Add button opens.
+  if (!showForm) {
+    return (
+      <>
+        {error !== '' && (
+          <p className="error-message" role="alert">
+            {error}
+          </p>
+        )}
+        {entities.length > 0 && (
+          <div className="entity-picker">
+            <EntitySelect entities={entities} value={selectedEntity} onChange={selectEntity} />
+          </div>
+        )}
+      </>
+    )
+  }
 
+  const panel = (
+    <section
+      className={
+        asModal ? 'panel connection-panel connection-modal-card' : 'panel connection-panel'
+      }
+      aria-labelledby={headingId}
+    >
+      <h2 id={headingId}>Connection</h2>
       <h3>Add connection</h3>
       <form className="connection-form" onSubmit={handleSubmit}>
         <div className="form-field">
@@ -209,6 +272,20 @@ export function ConnectionPanel({
         <EntitySelect entities={entities} value={selectedEntity} onChange={selectEntity} />
       )}
     </section>
+  )
+
+  if (!asModal) {
+    return panel
+  }
+
+  return (
+    <>
+      <div
+        className="connection-backdrop"
+        onClick={connectedDatabase ? handleCancel : undefined}
+      />
+      {panel}
+    </>
   )
 }
 

@@ -18,7 +18,7 @@
 }
 
 .sidebar {
-  width: 290px;
+  width: 280px;
   flex-shrink: 0;
   position: sticky;
   top: 16px;
@@ -35,7 +35,7 @@
 }
 
 .page-header h1 {
-  font-size: 34px;
+  font-size: 26px;
   letter-spacing: -0.6px;
   margin: 0 0 4px;
   background: linear-gradient(90deg, #e0e7ff, #7dd3fc 55%, #a5b4fc);
@@ -175,8 +175,58 @@ input::placeholder {
   margin-top: 12px;
 }
 
+.sidebar-add-button {
+  width: 100%;
+  font-size: 13px;
+  font-weight: 600;
+  padding: 8px 12px;
+  margin-bottom: 16px;
+}
+
+.connection-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(3, 7, 17, 0.72);
+  backdrop-filter: blur(3px);
+  z-index: 40;
+}
+
+.connection-modal-card {
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: min(560px, calc(100vw - 32px));
+  max-height: calc(100vh - 48px);
+  overflow-y: auto;
+  margin-bottom: 0;
+  z-index: 41;
+}
+
+.entity-picker {
+  margin-bottom: 24px;
+}
+
 .saved-connections {
   margin-bottom: 20px;
+}
+
+.saved-connection.is-active {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent-border);
+}
+
+.active-badge {
+  display: inline-block;
+  font-size: 11px;
+  font-weight: 600;
+  color: #052e16;
+  background: #6ee7b7;
+  border-radius: 999px;
+  padding: 1px 8px;
+  margin-left: 6px;
+  vertical-align: middle;
+  white-space: nowrap;
 }
 
 .saved-connection-list {
@@ -187,30 +237,40 @@ input::placeholder {
 
 .saved-connection {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
+  flex-direction: column;
+  gap: 8px;
   border: 1px solid var(--border);
-  border-radius: 6px;
-  padding: 8px 12px;
+  border-radius: 8px;
+  padding: 10px 12px;
   margin-bottom: 8px;
+  background: var(--code-bg);
 }
 
 .saved-connection-text {
   display: flex;
   flex-direction: column;
+  gap: 2px;
   min-width: 0;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.saved-connection-text strong {
+  color: var(--text-h);
+  font-size: 14px;
 }
 
 .saved-connection-actions {
-  display: flex;
-  gap: 8px;
-  flex-shrink: 0;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
 }
 
 .saved-connection-actions button {
-  font: inherit;
-  padding: 4px 12px;
+  font-size: 12px;
+  line-height: 1.3;
+  padding: 5px 4px;
+  white-space: nowrap;
 }
 
 .error-message {
@@ -323,7 +383,7 @@ input::placeholder {
 
 .insert-hint {
   margin: 4px 0 12px;
-  font-size: 14px;
+  font-size: 13px;
 }
 
 .sql-preview,

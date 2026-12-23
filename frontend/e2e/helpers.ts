@@ -36,13 +36,14 @@ export async function connectThroughUi(page: Page) {
   await page.getByLabel('Database', { exact: true }).fill(connection.database)
   await page.getByLabel('User', { exact: true }).fill(connection.user)
   await page.getByLabel('Password', { exact: true }).fill(connection.password)
-  await page.getByRole('button', { name: 'Connect' }).click()
+  await page.getByRole('button', { name: 'Connect', exact: true }).click()
 
   // The picker only renders after the backend has opened the database, and
   // the rows editor only after the auto-selected entity's detail is loaded.
   const entitySelect = page.getByLabel('Entity')
   await expect(entitySelect).toBeVisible()
-  await expect(entitySelect.locator('option')).not.toHaveCount(0)
+  // The autocomplete suggestions live in the input's datalist, not under it.
+  await expect(page.locator('datalist option').first()).toBeAttached()
   await expect(page.getByRole('button', { name: 'Add row', exact: true })).toBeVisible()
   return entitySelect
 }

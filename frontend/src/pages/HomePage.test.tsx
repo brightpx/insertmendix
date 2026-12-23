@@ -54,9 +54,16 @@ function fillConnectionForm() {
   fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'secret' } })
 }
 
+/** The saved connections currently in localStorage. */
+function storedConnections(): { name: string; value: { database: string } }[] {
+  const raw = localStorage.getItem('insertmendix.savedConnections.v1')
+  return raw === null ? [] : JSON.parse(raw)
+}
+
 describe('HomePage', () => {
   afterEach(() => {
     vi.unstubAllGlobals()
+    localStorage.clear()
   })
 
   it('loads the selected entity and edits a row for inserting', async () => {
@@ -122,9 +129,94 @@ describe('HomePage', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Add row' }))
     expect(screen.getByLabelText('Name row 1')).toBeInTheDocument()
 
+    // After the first connect the form is hidden: reopen it from the sidebar.
+    fireEvent.click(screen.getByRole('button', { name: '+ Add connection' }))
+    fillConnectionForm()
     fireEvent.click(screen.getByRole('button', { name: 'Connect' }))
 
     expect(screen.queryByLabelText('Name row 1')).not.toBeInTheDocument()
     expect(await screen.findByRole('columnheader', { name: 'Name' })).toBeInTheDocument()
+  })
+
+  it('hides the connection form after connecting and opens it as a popup from the sidebar', async () => {
+    mockFetch({
+      '/api/connect': () => ({ ok: true, entities: [customer] }),
+      '/api/entities/MyModule.Customer': () => customerDetail,
+    })
+    render(<HomePage />)
+    expect(screen.getByRole('heading', { name: 'Add connection' })).toBeInTheDocument()
+
+    fillConnectionForm()
+    fireEvent.click(screen.getByRole('button', { name: 'Connect' }))
+
+    await screen.findByRole('columnheader', { name: 'Name' })
+    expect(screen.queryByRole('heading', { name: 'Add connection' })).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: '+ Add connection' }))
+    expect(screen.getByRole('heading', { name: 'Add connection' })).toBeInTheDocument()
+    // It is a popup over a backdrop, with the form empty again.
+    expect(document.querySelector('.connection-backdrop')).not.toBeNull()
+    expect(screen.getByLabelText('Database')).toHaveValue('')
+  })
+
+  it('saves the connection automatically and can delete it', async () => {
+    mockFetch({
+      '/api/connect': () => ({ ok: true, entities: [customer] }),
+      '/api/entities/MyModule.Customer': () => customerDetail,
+    })
+    render(<HomePage />)
+    fillConnectionForm()
+    fireEvent.click(screen.getByRole('button', { name: 'Connect' }))
+
+    await screen.findByRole('columnheader', { name: 'Name' })
+    // Saved under the database name when no name was typed, and marked connected.
+    expect(screen.getByRole('button', { name: 'Edit' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Connect now' })).toBeInTheDocument()
+    expect(screen.getByText('Connected')).toBeInTheDocument()
+    expect(storedConnections().map((entry) => entry.name)).toEqual(['mendix'])
+    expect(storedConnections()[0]?.value.database).toBe('mendix')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
+    expect(storedConnections()).toEqual([])
+    expect(screen.queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument()
+  })
+
+  it('edits a saved connection and replaces its entry', async () => {
+    mockFetch({
+      '/api/connect': () => ({ ok: true, entities: [customer] }),
+      '/api/entities/MyModule.Customer': () => customerDetail,
+    })
+    render(<HomePage />)
+    fillConnectionForm()
+    fireEvent.click(screen.getByRole('button', { name: 'Connect' }))
+    await screen.findByRole('columnheader', { name: 'Name' })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
+    // The popup opens filled with the saved connection.
+    expect(screen.getByLabelText('Database')).toHaveValue('mendix')
+    expect(screen.getByLabelText('Name')).toHaveValue('mendix')
+
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'prod' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Connect' }))
+
+    await screen.findByRole('columnheader', { name: 'Name' })
+    expect(storedConnections().map((entry) => entry.name)).toEqual(['prod'])
+    expect(screen.queryByRole('heading', { name: 'Add connection' })).not.toBeInTheDocument()
+  })
+
+  it('auto-saves a connection after a successful test', async () => {
+    mockFetch({
+      '/api/connect/test': () => ({ ok: true }),
+      '/api/connect': () => ({ ok: true, entities: [customer] }),
+      '/api/entities/MyModule.Customer': () => customerDetail,
+    })
+    render(<HomePage />)
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'mxloan' } })
+    fillConnectionForm()
+    fireEvent.click(screen.getByRole('button', { name: 'Test Connection' }))
+
+    await screen.findByRole('status')
+    expect(storedConnections().map((entry) => entry.name)).toEqual(['mxloan'])
+    expect(screen.getByRole('button', { name: 'Edit' })).toBeInTheDocument()
   })
 })

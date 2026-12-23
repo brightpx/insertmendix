@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { getEntity, type AssociationMeta, type ConnectionRequest } from '../api/client'
 import { BulkImportPanel } from '../components/BulkImportPanel'
 import { ConnectionPanel } from '../components/ConnectionPanel'
@@ -8,11 +8,48 @@ import { PatchPanel } from '../components/PatchPanel'
 import { PatchSqlPanel } from '../components/PatchSqlPanel'
 import { RowsEditor } from '../components/RowsEditor'
 import type { AttributeMeta, RowDraft } from '../types'
-import type { ApplyConnectionRequest, SavedConnection } from '../connectionForm'
+import {
+  emptyConnection,
+  type ApplyConnectionRequest,
+  type ConnectionFormValue,
+  type SavedConnection,
+} from '../connectionForm'
 
 /** One error as text, whatever was thrown. */
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
+}
+
+/** Where saved connections persist on this machine, across page reloads. */
+const SAVED_CONNECTIONS_KEY = 'insertmendix.savedConnections.v1'
+
+/** Whether a stored value is a saved connection this page can load. */
+function isSavedConnection(value: unknown): value is SavedConnection {
+  if (typeof value !== 'object' || value === null) return false
+  const entry = value as { name?: unknown; value?: unknown }
+  if (typeof entry.name !== 'string' || entry.name === '') return false
+  if (typeof entry.value !== 'object' || entry.value === null) return false
+  const form = entry.value as Partial<ConnectionFormValue>
+  return (
+    (form.dialect === 'postgres' || form.dialect === 'sqlserver') &&
+    typeof form.host === 'string' &&
+    typeof form.port === 'string' &&
+    typeof form.database === 'string' &&
+    typeof form.user === 'string' &&
+    typeof form.password === 'string'
+  )
+}
+
+/** The saved connections from storage, or none when there are none (yet). */
+function loadSavedConnections(): SavedConnection[] {
+  try {
+    const raw = localStorage.getItem(SAVED_CONNECTIONS_KEY)
+    if (raw === null) return []
+    const parsed: unknown = JSON.parse(raw)
+    return Array.isArray(parsed) ? parsed.filter(isSavedConnection) : []
+  } catch {
+    return []
+  }
 }
 
 /**
@@ -29,10 +66,27 @@ export function HomePage() {
   const [rows, setRows] = useState<RowDraft[]>([])
   const [systemUserId, setSystemUserId] = useState('')
   const [detailError, setDetailError] = useState('')
-  // Saved connections live here so the sidebar shares them with the form.
-  // In-memory only: credentials never leave the page session.
-  const [savedConnections, setSavedConnections] = useState<SavedConnection[]>([])
+  // Saved connections live here so the sidebar shares them with the form,
+  // and persist on this machine so they survive a reload. A connection is
+  // saved automatically after a successful test or connect; Delete removes
+  // it from the sidebar and from storage.
+  const [savedConnections, setSavedConnections] = useState<SavedConnection[]>(loadSavedConnections)
   const [applyRequest, setApplyRequest] = useState<ApplyConnectionRequest | null>(null)
+  const requestNonce = useRef(0)
+  const [editingName, setEditingName] = useState('')
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(SAVED_CONNECTIONS_KEY, JSON.stringify(savedConnections))
+    } catch {
+      // Storage full or unavailable: the in-memory list still works.
+    }
+  }, [savedConnections])
+  // The add-connection form shows until a connection succeeds; the sidebar's
+  // Add button brings it back to add or switch connections.
+  const [addingConnection, setAddingConnection] = useState(false)
+  const [activeConnectionName, setActiveConnectionName] = useState('')
+  const showConnectionForm = addingConnection || databaseName === ''
 
   // The selected entity's detail is read whenever the selection changes; a
   // late answer for a previous entity is dropped instead of applied.
@@ -59,9 +113,13 @@ export function HomePage() {
     }
   }, [selectedEntity])
 
-  function handleConnected(connection: ConnectionRequest) {
-    // A new connection means a new session: drop everything from the old one.
+  function handleConnected(connection: ConnectionRequest, name?: string) {
+    // A new connection means a new session: drop everything from the old one,
+    // and hide the form behind the compact connected state.
     setDatabaseName(connection.database)
+    setActiveConnectionName(name ?? '')
+    setEditingName('')
+    setAddingConnection(false)
     setSelectedEntity('')
     setAttributes([])
     setAssociations([])
@@ -79,23 +137,55 @@ export function HomePage() {
     setDetailError('')
   }
 
-  function handleUseSaved(entry: SavedConnection) {
-    setApplyRequest({ value: entry.value, name: entry.name, nonce: Date.now(), connect: false })
+  function nextNonce(): number {
+    requestNonce.current += 1
+    return requestNonce.current
+  }
+
+  function handleAddConnection() {
+    setEditingName('')
+    setAddingConnection(true)
+    setApplyRequest({ value: emptyConnection(), name: '', nonce: nextNonce(), connect: false })
+  }
+
+  function handleEditSaved(entry: SavedConnection) {
+    setEditingName(entry.name)
+    setAddingConnection(true)
+    setApplyRequest({ value: entry.value, name: entry.name, nonce: nextNonce(), connect: false })
   }
 
   function handleConnectSaved(entry: SavedConnection) {
-    setApplyRequest({ value: entry.value, name: entry.name, nonce: Date.now(), connect: true })
+    setEditingName('')
+    setApplyRequest({ value: entry.value, name: entry.name, nonce: nextNonce(), connect: true })
+  }
+
+  /** Auto-saves a tested connection, replacing the entry being edited. */
+  function handleAutoSave(entry: SavedConnection) {
+    setSavedConnections((current) => [
+      ...current.filter((saved) => saved.name !== entry.name && saved.name !== editingName),
+      entry,
+    ])
+  }
+
+  function handleCancelAdd() {
+    setEditingName('')
+    setAddingConnection(false)
   }
 
   function handleRemoveSaved(name: string) {
     setSavedConnections((current) => current.filter((entry) => entry.name !== name))
+    if (name === activeConnectionName) {
+      setActiveConnectionName('')
+    }
   }
 
   return (
     <div className="home-layout">
       <ConnectionSidebar
         savedConnections={savedConnections}
-        onUse={handleUseSaved}
+        activeName={activeConnectionName}
+        onAddConnection={handleAddConnection}
+        onEdit={handleEditSaved}
         onConnectNow={handleConnectSaved}
         onRemove={handleRemoveSaved}
       />
@@ -107,9 +197,15 @@ export function HomePage() {
         <ConnectionPanel
           onConnected={handleConnected}
           onEntitySelected={handleEntitySelected}
+          showForm={showConnectionForm}
+          connectedDatabase={databaseName}
+          onCancelAdd={handleCancelAdd}
+          asModal
           savedConnections={savedConnections}
           onSavedConnectionsChange={setSavedConnections}
           applyRequest={applyRequest}
+          editingName={editingName}
+          onTestSucceeded={handleAutoSave}
         />
 
       {databaseName !== '' && <PatchSqlPanel databaseName={databaseName} />}

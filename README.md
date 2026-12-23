@@ -28,17 +28,26 @@ npm run dev
 
 ### Connect and entities
 
-- One connection form for a Mendix application database: dialect (PostgreSQL or
-  SQL Server), host, port, database, user, password, and an optional schema
-  (PostgreSQL only - it becomes the connection's `search_path`).
+- A midnight-themed **Add connection** form for a Mendix application database:
+  dialect (PostgreSQL or SQL Server), host, port, database, user, password, and an
+  optional schema (PostgreSQL only - it becomes the connection's `search_path`).
+- **Test Connection** proves the settings reach the database without opening a
+  session; **Connect** opens the session. The form is a popup once connected - the
+  sidebar's **+ Add connection** button opens it again.
+- Connections are **saved automatically** after a successful test or connect and
+  listed in the left sidebar, marked **Connected** while active. Each entry can be
+  edited (replacing the saved entry), connected immediately, or deleted. They are
+  kept in this browser's `localStorage` so they survive a reload.
 - The entity list is read from the database's own metadata
-  (`mendixsystem$entity`), never typed by the user. Specializations are listed but
-  disabled with the reason "specialization - not supported yet".
+  (`mendixsystem$entity`), never typed by the user. The **Entity** picker is an
+  autocomplete input: typing filters the suggestions and a complete name corrects
+  itself to the catalog spelling. Specializations are listed but disabled with the
+  reason "specialization - not supported yet".
 - Selecting an entity loads its attributes (`mendixsystem$attribute` joined with
   the physical column types) and its id source (`mendixsystem$entityidentifier`:
   short id and `object_sequence`).
-- Credentials are held in memory by the backend for the session and are never
-  written to disk or logged.
+- Connection credentials are held in memory by the backend for the session and are
+  never written to disk or logged there.
 
 ### Rows editor
 
@@ -211,7 +220,10 @@ docs/       Design and implementation plans
 
 - **Stop the Mendix app before a direct insert.** The runtime allocates ids from the
   same `object_sequence`, so inserting while it runs risks id collisions.
-- **Connection credentials are kept in memory only.** They are sent to the local
-  backend in the request body and are never written to disk or logged (the `.env`
+- **Connection credentials:** the backend keeps them only in memory for the
+  session - sent in the request body, never logged or written to disk (the `.env`
   used by the integration tests is git-ignored and never leaves the machine).
+  The browser, however, saves connections (including the password) in
+  `localStorage` on this machine so they can be reused after a reload; use
+  **Delete** in the sidebar to remove one, or clear site data on a shared machine.
 - The generated SQL/MDL is always shown before anything executes.
