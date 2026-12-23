@@ -43,8 +43,9 @@ npm run dev
   left sidebar with a **Search tables** box (matches entity or physical table
   name); clicking one selects it to work with. Specializations are listed but
   disabled with the reason "specialization - not supported yet".
-- The connection popup closes with Cancel, the × button, clicking the backdrop or
-  Escape, and reopens from **+ Add connection** in the sidebar.
+- The connection popup starts closed (a page refresh never pops it up), closes
+  with Cancel, the × button, clicking the backdrop or Escape, and opens from
+  **+ Add connection** in the sidebar.
 - Selecting an entity loads its attributes (`mendixsystem$attribute` joined with
   the physical column types) and its id source (`mendixsystem$entityidentifier`:
   short id and `object_sequence`).

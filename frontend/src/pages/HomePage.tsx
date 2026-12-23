@@ -90,9 +90,9 @@ export function HomePage() {
       // Storage full or unavailable: the in-memory list still works.
     }
   }, [savedConnections])
-  // The connection popup opens on load; connecting closes it, Cancel/Esc/
-  // backdrop closes it, and the sidebar's Add button opens it again.
-  const [connectionOpen, setConnectionOpen] = useState(true)
+  // The connection popup starts closed (a page refresh must not pop it up);
+  // the sidebar's Add button opens it, and connecting closes it again.
+  const [connectionOpen, setConnectionOpen] = useState(false)
   const [activeConnectionName, setActiveConnectionName] = useState('')
 
   // The selected entity's detail is read whenever the selection changes; a

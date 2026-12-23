@@ -48,6 +48,10 @@ const orderDetail = {
   objectSequence: '7',
 }
 
+function openConnectionForm() {
+  fireEvent.click(screen.getByRole('button', { name: '+ Add connection' }))
+}
+
 function fillConnectionForm() {
   fireEvent.change(screen.getByLabelText('Database'), { target: { value: 'mendix' } })
   fireEvent.change(screen.getByLabelText('User'), { target: { value: 'mx' } })
@@ -77,6 +81,7 @@ describe('HomePage', () => {
       }),
     })
     render(<HomePage />)
+    openConnectionForm()
     fillConnectionForm()
     fireEvent.click(screen.getByRole('button', { name: 'Connect' }))
 
@@ -103,6 +108,7 @@ describe('HomePage', () => {
       '/api/sql/preview': () => ({ sql: 'INSERT ...', params: [], ids: [] }),
     })
     render(<HomePage />)
+    openConnectionForm()
     fillConnectionForm()
     fireEvent.click(screen.getByRole('button', { name: 'Connect' }))
 
@@ -124,6 +130,7 @@ describe('HomePage', () => {
       '/api/sql/preview': () => ({ sql: 'INSERT ...', params: [], ids: [] }),
     })
     render(<HomePage />)
+    openConnectionForm()
     fillConnectionForm()
     fireEvent.click(screen.getByRole('button', { name: 'Connect' }))
     await screen.findByRole('columnheader', { name: 'Name' })
@@ -145,6 +152,9 @@ describe('HomePage', () => {
       '/api/entities/MyModule.Customer': () => customerDetail,
     })
     render(<HomePage />)
+    // A fresh page does not pop the connection form up; the sidebar opens it.
+    expect(screen.queryByRole('heading', { name: 'Add connection' })).not.toBeInTheDocument()
+    openConnectionForm()
     expect(screen.getByRole('heading', { name: 'Add connection' })).toBeInTheDocument()
 
     fillConnectionForm()
@@ -166,6 +176,7 @@ describe('HomePage', () => {
       '/api/entities/MyModule.Customer': () => customerDetail,
     })
     render(<HomePage />)
+    openConnectionForm()
     fillConnectionForm()
     fireEvent.click(screen.getByRole('button', { name: 'Connect' }))
 
@@ -188,6 +199,7 @@ describe('HomePage', () => {
       '/api/entities/MyModule.Customer': () => customerDetail,
     })
     render(<HomePage />)
+    openConnectionForm()
     fillConnectionForm()
     fireEvent.click(screen.getByRole('button', { name: 'Connect' }))
     await screen.findByRole('columnheader', { name: 'Name' })
@@ -212,6 +224,7 @@ describe('HomePage', () => {
       '/api/entities/MyModule.Customer': () => customerDetail,
     })
     render(<HomePage />)
+    openConnectionForm()
     fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'mxloan' } })
     fillConnectionForm()
     fireEvent.click(screen.getByRole('button', { name: 'Test Connection' }))
@@ -228,6 +241,7 @@ describe('HomePage', () => {
       '/api/entities/MyModule.Order': () => orderDetail,
     })
     render(<HomePage />)
+    openConnectionForm()
     fillConnectionForm()
     fireEvent.click(screen.getByRole('button', { name: 'Connect' }))
     await screen.findByRole('columnheader', { name: 'Name' })
@@ -251,6 +265,8 @@ describe('HomePage', () => {
   it('closes the connection popup with Cancel, the close button, backdrop and Escape', () => {
     render(<HomePage />)
     const heading = () => screen.queryByRole('heading', { name: 'Add connection' })
+    expect(heading()).not.toBeInTheDocument()
+    openConnectionForm()
     expect(heading()).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
