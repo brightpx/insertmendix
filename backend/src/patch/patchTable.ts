@@ -41,6 +41,8 @@ export interface PatchResult {
 export interface PatchOptions {
   /** 7-bit random suffix for each assigned id; defaults to a random value. */
   random?: () => bigint;
+  /** Called while rows are rewritten with the running count of patched ids. */
+  onProgress?: (processedRows: number, totalRows: number) => void;
 }
 
 /** A request problem the API reports with a specific status code. */
@@ -503,6 +505,8 @@ export async function patchTable(
 
       let sequence = allocationStart(target.objectSequence, highestSequence(rows, target.shortId));
       let patched = 0;
+      const invalidRows = rows.filter((row) => row.problems.length > 0);
+      options.onProgress?.(0, invalidRows.length);
       for (const row of rows) {
         if (row.problems.length === 0) continue;
         if (row.value === null || row.unsigned === null) {
@@ -529,6 +533,7 @@ export async function patchTable(
           }
         }
         patched += 1;
+        options.onProgress?.(patched, invalidRows.length);
       }
 
       // Above every id in use - including ids that were already above the

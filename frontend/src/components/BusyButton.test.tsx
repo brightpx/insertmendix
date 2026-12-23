@@ -12,7 +12,8 @@ describe('BusyButton', () => {
     expect(screen.getByRole('button', { name: 'Execute' })).toBeDisabled()
     const bar = screen.getByRole('progressbar', { name: 'Work progress' })
     expect(bar).toBeInTheDocument()
-    expect(bar).not.toHaveAttribute('aria-valuenow')
+    expect(bar).toHaveAttribute('aria-valuenow', '0')
+    expect(bar).toHaveAttribute('aria-valuemax', '1')
 
     rerender(
       <BusyButton busy progress={{ value: 2, max: 4 }} progressLabel="Work progress">

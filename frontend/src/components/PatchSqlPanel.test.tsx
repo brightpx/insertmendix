@@ -39,13 +39,27 @@ describe('PatchSqlPanel', () => {
 
   it('Execute is disabled until the name matches', async () => {
     mockFetch({
-      // The run path first: it contains the patch path as a prefix.
-      '/api/sql/patch/run': () => ({ executed: 2 }),
-      '/api/sql/patch': () => ({
-        patchedSql: 'INSERT INTO [parent] ([id]) VALUES (222);',
-        mapping: [{ entity: 'MyModule.Parent', oldId: '111', newId: '222' }],
-        unparsed: 0,
+      // Specific job paths first: they contain their queue paths as prefixes.
+      '/api/sql/patch/run/queue/run-job': () => ({
+        id: 'run-job',
+        status: 'done',
+        total: 2,
+        processed: 2,
+        result: { executed: 2 },
       }),
+      '/api/sql/patch/run/queue': () => ({ jobId: 'run-job', totalRows: 2 }),
+      '/api/sql/patch/queue/patch-job': () => ({
+        id: 'patch-job',
+        status: 'done',
+        total: 1,
+        processed: 1,
+        result: {
+          patchedSql: 'INSERT INTO [parent] ([id]) VALUES (222);',
+          mapping: [{ entity: 'MyModule.Parent', oldId: '111', newId: '222' }],
+          unparsed: 0,
+        },
+      }),
+      '/api/sql/patch/queue': () => ({ jobId: 'patch-job', totalRows: 1 }),
     })
     render(<PatchSqlPanel databaseName="mendix" />)
 
@@ -78,11 +92,18 @@ describe('PatchSqlPanel', () => {
       newId: `new-${index}`,
     }))
     mockFetch({
-      '/api/sql/patch': () => ({
-        patchedSql: 'INSERT INTO [parent] ([id]) VALUES (1);',
-        mapping,
-        unparsed: 0,
+      '/api/sql/patch/queue/patch-job': () => ({
+        id: 'patch-job',
+        status: 'done',
+        total: 1,
+        processed: 1,
+        result: {
+          patchedSql: 'INSERT INTO [parent] ([id]) VALUES (1);',
+          mapping,
+          unparsed: 0,
+        },
       }),
+      '/api/sql/patch/queue': () => ({ jobId: 'patch-job', totalRows: 1 }),
     })
     render(<PatchSqlPanel databaseName="mendix" />)
 

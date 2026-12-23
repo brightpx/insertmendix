@@ -1,9 +1,11 @@
 import { useId, useState } from 'react'
 import {
+  getPatchTableJob,
   previewPatch,
-  runPatch,
+  queuePatchTable,
   type PatchPreview,
   type PatchResult,
+  type ProgressJobSnapshot,
 } from '../api/client'
 import { paginate } from '../pagination'
 import { BusyButton } from './BusyButton'
@@ -51,6 +53,7 @@ export function PatchPanel({ entity, databaseName }: PatchPanelProps) {
   const [previewing, setPreviewing] = useState(false)
   const [confirmName, setConfirmName] = useState('')
   const [executing, setExecuting] = useState(false)
+  const [patchJob, setPatchJob] = useState<ProgressJobSnapshot<PatchResult> | null>(null)
   const [page, setPage] = useState(1)
 
   const current = scan !== null && scan.entity === entity ? scan : null
@@ -84,8 +87,22 @@ export function PatchPanel({ entity, databaseName }: PatchPanelProps) {
 
   async function handleExecute() {
     setExecuting(true)
+    setPatchJob(null)
     try {
-      const result = await runPatch(entity, confirmName)
+      const started = await queuePatchTable(entity, confirmName)
+      let result: PatchResult | null = null
+      for (;;) {
+        const job = await getPatchTableJob(started.jobId)
+        setPatchJob(job)
+        if (job.status === 'done') {
+          result = job.result ?? { patched: 0 }
+          break
+        }
+        if (job.status === 'error') {
+          throw new Error(job.error ?? 'Could not write to the database')
+        }
+        await new Promise((resolve) => setTimeout(resolve, 250))
+      }
       // The preview described the table before the patch: drop it so the panel
       // cannot show "nothing has been written yet" next to the result.
       setScan((previous) =>
@@ -191,10 +208,19 @@ export function PatchPanel({ entity, databaseName }: PatchPanelProps) {
             onClick={handleExecute}
             disabled={!canExecute}
             busy={executing}
+            progress={{
+              value: patchJob?.processed ?? 0,
+              max: patchJob?.total && patchJob.total > 0 ? patchJob.total : 1,
+            }}
             progressLabel="Patch progress"
           >
             {executing ? 'Executing...' : 'Execute'}
           </BusyButton>
+          {executing && patchJob !== null && (
+            <p className="insert-hint" role="status">
+              {patchJob.status === 'queued' ? 'Queued' : `Patching: ${patchJob.processed} / ${patchJob.total} ids`}
+            </p>
+          )}
         </>
       )}
 

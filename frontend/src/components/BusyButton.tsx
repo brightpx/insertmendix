@@ -30,8 +30,8 @@ export function BusyButton({
       </button>
       {busy && (
         <ProgressBar
-          value={progress?.value}
-          max={progress?.max}
+          value={progress?.value ?? 0}
+          max={progress?.max ?? 1}
           label={progressLabel ?? 'Action progress'}
         />
       )}

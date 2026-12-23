@@ -45,6 +45,8 @@ export interface SqlPatchResult {
 export interface SqlPatchOptions {
   /** 7-bit random suffix for each assigned id; defaults to a random value. */
   random?: () => bigint;
+  /** Called while scanning the file with statements processed / total. */
+  onProgress?: (processed: number, total: number) => void;
 }
 
 /** What executing the patched file ran. */
@@ -911,6 +913,7 @@ async function patchSqlDocument(
     }
     output.push(leading, rewritten, statement.terminated ? ';' : '');
     statements.push(rewritten);
+    options.onProgress?.(index + 1, rawStatements.length);
   }
   output.push(sql.slice(cursor));
 
@@ -976,16 +979,21 @@ export async function runSqlPatch(
   if (confirmDatabaseName !== db.database) {
     throw new PatchRequestError('confirmDatabaseName does not match the connected database', 409);
   }
+  options.onProgress?.(0, 2);
   return db.transaction(async (tx) => {
     // Patched inside the transaction so the ids come from the current
     // sequence and the duplicate check sees the current rows.
-    const document = await patchSqlDocument(tx, sql, options);
+    const document = await patchSqlDocument(tx, sql, {
+      random: options.random,
+    });
+    options.onProgress?.(1, 2);
     // One batch, not one request per statement: T-SQL variables (DECLARE)
     // live for a batch, so a file that declares @vars and uses them in its
     // INSERTs fails with "Must declare the scalar variable" if split up.
     if (document.statements.length > 0) {
       await tx.execute(document.statements.join(';\n'));
     }
+    options.onProgress?.(2, 2);
     return { executed: document.statements.length };
   });
 }

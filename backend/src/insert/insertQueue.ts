@@ -28,7 +28,8 @@ export interface InsertJobRecord {
 
 export interface EnqueueInsertJob {
   sessionId: string;
-  totalRows: number;
+  /** Known row count, or 0 when the job learns it while planning (bulk import). */
+  totalRows?: number;
   run: (
     onProgress: (processedRows: number, totalRows: number) => void,
   ) => Promise<InsertResult>;
@@ -50,7 +51,7 @@ export class InsertQueue {
       id: randomUUID(),
       sessionId: request.sessionId,
       status: 'queued',
-      totalRows: request.totalRows,
+      totalRows: request.totalRows ?? 0,
       processedRows: 0,
     };
     this.jobs.set(job.id, job);
@@ -93,9 +94,11 @@ export class InsertQueue {
     job.status = 'running';
     try {
       const result = await run((processedRows, totalRows) => {
-        job.processedRows = Math.min(Math.max(processedRows, job.processedRows), totalRows);
+        if (totalRows > 0) job.totalRows = totalRows;
+        const ceiling = job.totalRows > 0 ? job.totalRows : Number.MAX_SAFE_INTEGER;
+        job.processedRows = Math.min(Math.max(processedRows, job.processedRows), ceiling);
       });
-      job.processedRows = job.totalRows;
+      if (job.totalRows > 0) job.processedRows = job.totalRows;
       job.inserted = result.inserted;
       job.ids = result.ids.map(String);
       job.status = 'done';

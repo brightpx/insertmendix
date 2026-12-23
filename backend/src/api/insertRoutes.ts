@@ -12,6 +12,8 @@ import type { SessionStore } from './sessionStore';
 
 export interface InsertRouterOptions {
   sessions: SessionStore;
+  /** Shared serial queue so direct inserts and bulk imports run one at a time. */
+  queue?: InsertQueue;
 }
 
 /** The largest Mendix object id: a signed 64-bit integer. */
@@ -147,10 +149,11 @@ function respondError(res: Response, error: unknown, fallback: string): void {
  * Nothing here logs or persists connection details; the session holds the
  * open database in memory.
  */
-export function createInsertRouter({ sessions }: InsertRouterOptions): Router {
+export function createInsertRouter({
+  sessions,
+  queue = new InsertQueue(),
+}: InsertRouterOptions): Router {
   const router = express.Router();
-  // Serial queue for Execute: large inserts wait in order and report progress.
-  const queue = new InsertQueue();
 
   router.post('/sql/preview', async (req, res) => {
     const db = connectedDb(req, res, sessions);

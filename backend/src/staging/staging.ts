@@ -77,10 +77,16 @@ export interface StageResult {
  * second stage of the same entity never mixes old rows or old columns in.
  * Everything runs in one transaction: a failed insert leaves no staging table.
  */
+export interface StageRowsOptions {
+  /** Called after each staging INSERT batch with the running row count. */
+  onProgress?: (processedRows: number, totalRows: number) => void;
+}
+
 export async function stageRows(
   db: MendixDb,
   entity: string,
   rows: RowValues[],
+  options: StageRowsOptions = {},
 ): Promise<StageResult> {
   const columns = stagingColumns(rows);
   if (columns.length === 0) {
@@ -102,8 +108,12 @@ export async function stageRows(
         return value === undefined || value === '' ? null : value;
       }),
     );
+    options.onProgress?.(0, rows.length);
+    let processed = 0;
     for (const statement of insertManyStatements(tx.dialect, table, columns, values)) {
       await tx.execute(statement.sql, statement.params);
+      processed += statement.rowCount ?? 0;
+      options.onProgress?.(Math.min(processed, rows.length), rows.length);
     }
 
     return { table, rows: rows.length };

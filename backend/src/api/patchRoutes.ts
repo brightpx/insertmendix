@@ -1,10 +1,11 @@
 import express, { type Response, type Router } from 'express';
+import { ProgressQueue } from '../jobs/progressQueue';
 import {
   patchTable,
   PatchRequestError,
   previewPatch,
 } from '../patch/patchTable';
-import { connectedDb } from './connectionRoutes';
+import { connectedDb, SESSION_HEADER } from './connectionRoutes';
 import type { SessionStore } from './sessionStore';
 
 export interface PatchRouterOptions {
@@ -36,6 +37,7 @@ function respondError(res: Response, error: unknown, fallback: string): void {
  */
 export function createPatchRouter({ sessions }: PatchRouterOptions): Router {
   const router = express.Router();
+  const patchQueue = new ProgressQueue();
 
   router.post('/patch/preview', async (req, res) => {
     const db = connectedDb(req, res, sessions);
@@ -61,6 +63,55 @@ export function createPatchRouter({ sessions }: PatchRouterOptions): Router {
     } catch (error) {
       respondError(res, error, 'Could not read from the database');
     }
+  });
+
+  router.post('/patch/run/queue', async (req, res) => {
+    const db = connectedDb(req, res, sessions);
+    if (db === undefined) {
+      return;
+    }
+    const body = req.body as Record<string, unknown> | null;
+    const entity = readEntity(req.body);
+    if (entity === undefined) {
+      res.status(400).json({ error: 'entity is required' });
+      return;
+    }
+    const confirmDatabaseName = body?.confirmDatabaseName;
+    if (typeof confirmDatabaseName !== 'string') {
+      res.status(400).json({ error: 'confirmDatabaseName is required' });
+      return;
+    }
+    if (confirmDatabaseName !== db.database) {
+      res.status(409).json({ error: 'confirmDatabaseName does not match the connected database' });
+      return;
+    }
+    const sessionId = req.header(SESSION_HEADER);
+    if (sessionId === undefined || sessionId === '') {
+      res.status(400).json({ error: `${SESSION_HEADER} header is required` });
+      return;
+    }
+    const job = patchQueue.enqueue({
+      sessionId,
+      total: 0,
+      run: (onProgress) => patchTable(db, entity, confirmDatabaseName, { onProgress }),
+      describeError: (error) =>
+        error instanceof PatchRequestError ? error.message : 'Could not write to the database',
+    });
+    res.status(202).json({ jobId: job.id, totalRows: job.total });
+  });
+
+  router.get('/patch/run/queue/:jobId', (req, res) => {
+    const db = connectedDb(req, res, sessions);
+    if (db === undefined) {
+      return;
+    }
+    const sessionId = req.header(SESSION_HEADER);
+    const job = patchQueue.get(req.params.jobId);
+    if (job === undefined || sessionId === undefined || job.sessionId !== sessionId) {
+      res.status(404).json({ error: 'Unknown patch job' });
+      return;
+    }
+    res.json(patchQueue.snapshot(job));
   });
 
   router.post('/patch/run', async (req, res) => {

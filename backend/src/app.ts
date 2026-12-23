@@ -17,6 +17,7 @@ import { createStagingRouter, type Exec } from './api/stagingRoutes';
 import type { MendixDb } from './db/MendixDb';
 import { MssqlMendixDb } from './db/MssqlMendixDb';
 import { PgMendixDb } from './db/PgMendixDb';
+import { InsertQueue } from './insert/insertQueue';
 
 export interface AppOptions {
   /**
@@ -80,8 +81,11 @@ export function createApp(options: AppOptions = {}): express.Express {
       sessions,
     }),
   );
-  app.use('/api', createInsertRouter({ sessions }));
-  app.use('/api', createBulkRouter({ sessions }));
+  // One serial write queue per app: queued inserts and bulk imports wait in
+  // line together instead of competing for the same sequence and database.
+  const insertQueue = new InsertQueue();
+  app.use('/api', createInsertRouter({ sessions, queue: insertQueue }));
+  app.use('/api', createBulkRouter({ sessions, queue: insertQueue }));
   app.use('/api', createPatchRouter({ sessions }));
   app.use('/api', createSqlPatchRouter({ sessions }));
   app.use(

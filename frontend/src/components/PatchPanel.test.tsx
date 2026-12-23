@@ -42,7 +42,14 @@ describe('PatchPanel', () => {
         checked: 3,
         invalid: [{ id: '111', problems: ['wrong-short-id'], newId: '222' }],
       }),
-      '/api/patch/run': () => ({ patched: 1 }),
+      '/api/patch/run/queue/patch-job': () => ({
+        id: 'patch-job',
+        status: 'done',
+        total: 1,
+        processed: 1,
+        result: { patched: 1 },
+      }),
+      '/api/patch/run/queue': () => ({ jobId: 'patch-job', totalRows: 1 }),
     })
     renderPanel()
 
@@ -73,7 +80,7 @@ describe('PatchPanel', () => {
     expect(JSON.parse(String((previewCall![1] as RequestInit).body))).toEqual({
       entity: 'MyModule.Customer',
     })
-    const runCall = fetchMock.mock.calls.find(([url]) => String(url) === '/api/patch/run')
+    const runCall = fetchMock.mock.calls.find(([url]) => String(url) === '/api/patch/run/queue')
     expect(JSON.parse(String((runCall![1] as RequestInit).body))).toEqual({
       entity: 'MyModule.Customer',
       confirmDatabaseName: 'mendix',

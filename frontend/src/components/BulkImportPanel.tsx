@@ -1,10 +1,12 @@
 import { useId, useState } from 'react'
 import {
   bulkTemplate,
-  importBulkSql,
+  getBulkImportJob,
   previewBulkImport,
+  queueBulkImport,
   type BulkImportResult,
   type BulkPreview,
+  type InsertJobSnapshot,
 } from '../api/client'
 import { BusyButton } from './BusyButton'
 import { ProgressBar } from './ProgressBar'
@@ -80,6 +82,7 @@ export function BulkImportPanel({ entity, databaseName, systemUserId: systemUser
   const systemUserId = systemUserIdEdit ?? systemUserIdProp ?? ''
   const [confirmName, setConfirmName] = useState('')
   const [executing, setExecuting] = useState(false)
+  const [importJob, setImportJob] = useState<InsertJobSnapshot | null>(null)
   const [result, setResult] = useState<BulkImportResult | null>(null)
 
   async function handleTemplate() {
@@ -132,8 +135,27 @@ export function BulkImportPanel({ entity, databaseName, systemUserId: systemUser
   async function handleExecute() {
     setExecuting(true)
     setError('')
+    setResult(null)
+    setImportJob(null)
     try {
-      setResult(await importBulkSql(entity, sourceSql, systemUserId.trim(), confirmName))
+      const started = await queueBulkImport(
+        entity,
+        sourceSql,
+        systemUserId.trim(),
+        confirmName,
+      )
+      for (;;) {
+        const job = await getBulkImportJob(started.jobId)
+        setImportJob(job)
+        if (job.status === 'done') {
+          setResult({ inserted: job.inserted ?? 0 })
+          break
+        }
+        if (job.status === 'error') {
+          throw new Error(job.error ?? 'Could not write to the database')
+        }
+        await new Promise((resolve) => setTimeout(resolve, 250))
+      }
     } catch (executeError) {
       setError(errorMessage(executeError))
     } finally {
@@ -240,10 +262,28 @@ export function BulkImportPanel({ entity, databaseName, systemUserId: systemUser
             onClick={handleExecute}
             disabled={!canExecute}
             busy={executing}
+            progress={{
+              value: importJob?.processedRows ?? 0,
+              max:
+                importJob?.totalRows && importJob.totalRows > 0
+                  ? importJob.totalRows
+                  : 1,
+            }}
             progressLabel="Import progress"
           >
             {executing ? 'Importing...' : 'Import'}
           </BusyButton>
+          {importJob !== null && importJob.status !== 'done' && (
+            <div className="insert-queue-status" role="status">
+              <p className="result-message">
+                {importJob.status === 'queued'
+                  ? 'Queued'
+                  : importJob.totalRows > 0
+                    ? `Importing: ${importJob.processedRows} / ${importJob.totalRows} rows`
+                    : 'Reading rows...'}
+              </p>
+            </div>
+          )}
           {result !== null && (
             <p className="result-message">
               Imported {result.inserted} {result.inserted === 1 ? 'row' : 'rows'} with fresh

@@ -1,7 +1,10 @@
 import { useId, useState } from 'react'
 import {
-  patchSqlFile,
-  runPatchedSql,
+  getPatchSqlJob,
+  getPatchSqlRunJob,
+  queuePatchSqlFile,
+  queueRunPatchedSql,
+  type ProgressJobSnapshot,
   type SqlPatchResult,
   type SqlPatchRunResult,
 } from '../api/client'
@@ -43,9 +46,11 @@ export function PatchSqlPanel({ databaseName }: PatchSqlPanelProps) {
   const [sourceSql, setSourceSql] = useState('')
   const [result, setResult] = useState<SqlPatchResult | null>(null)
   const [patching, setPatching] = useState(false)
+  const [patchJob, setPatchJob] = useState<ProgressJobSnapshot<SqlPatchResult> | null>(null)
   const [error, setError] = useState('')
   const [confirmName, setConfirmName] = useState('')
   const [executing, setExecuting] = useState(false)
+  const [runJob, setRunJob] = useState<ProgressJobSnapshot<SqlPatchRunResult> | null>(null)
   const [runResult, setRunResult] = useState<SqlPatchRunResult | null>(null)
   const [mappingPage, setMappingPage] = useState(1)
 
@@ -60,10 +65,23 @@ export function PatchSqlPanel({ databaseName }: PatchSqlPanelProps) {
     // A confirmation belongs to one file: a new upload starts unconfirmed.
     setConfirmName('')
     setPatching(true)
+    setPatchJob(null)
     try {
       const sql = await file.text()
       setSourceSql(sql)
-      setResult(await patchSqlFile(sql))
+      const started = await queuePatchSqlFile(sql)
+      for (;;) {
+        const job = await getPatchSqlJob(started.jobId)
+        setPatchJob(job)
+        if (job.status === 'done') {
+          if (job.result !== undefined) setResult(job.result)
+          break
+        }
+        if (job.status === 'error') {
+          throw new Error(job.error ?? 'Could not read from the database')
+        }
+        await new Promise((resolve) => setTimeout(resolve, 250))
+      }
     } catch (patchError) {
       setError(errorMessage(patchError))
     } finally {
@@ -81,8 +99,21 @@ export function PatchSqlPanel({ databaseName }: PatchSqlPanelProps) {
   async function handleExecute() {
     setExecuting(true)
     setError('')
+    setRunJob(null)
     try {
-      setRunResult(await runPatchedSql(sourceSql, confirmName))
+      const started = await queueRunPatchedSql(sourceSql, confirmName)
+      for (;;) {
+        const job = await getPatchSqlRunJob(started.jobId)
+        setRunJob(job)
+        if (job.status === 'done') {
+          if (job.result !== undefined) setRunResult(job.result)
+          break
+        }
+        if (job.status === 'error') {
+          throw new Error(job.error ?? 'Could not write to the database')
+        }
+        await new Promise((resolve) => setTimeout(resolve, 250))
+      }
     } catch (runError) {
       setError(errorMessage(runError))
     } finally {
@@ -119,8 +150,17 @@ export function PatchSqlPanel({ databaseName }: PatchSqlPanelProps) {
 
       {patching && (
         <div className="inline-progress" role="status">
-          <p className="insert-hint">Patching {fileName}...</p>
-          <ProgressBar label="Patch SQL file progress" />
+          <p className="insert-hint">
+            Patching {fileName}
+            {patchJob !== null && patchJob.total > 0
+              ? ` (${patchJob.processed} / ${patchJob.total} statements)`
+              : '...'}
+          </p>
+          <ProgressBar
+            value={patchJob?.processed ?? 0}
+            max={patchJob?.total && patchJob.total > 0 ? patchJob.total : 1}
+            label="Patch SQL file progress"
+          />
         </div>
       )}
 
@@ -213,10 +253,21 @@ export function PatchSqlPanel({ databaseName }: PatchSqlPanelProps) {
             onClick={handleExecute}
             disabled={!canExecute}
             busy={executing}
+            progress={{
+              value: runJob?.processed ?? 0,
+              max: runJob?.total && runJob.total > 0 ? runJob.total : 2,
+            }}
             progressLabel="Patch SQL execute progress"
           >
             {executing ? 'Executing...' : 'Execute'}
           </BusyButton>
+          {executing && runJob !== null && (
+            <p className="insert-hint" role="status">
+              {runJob.status === 'queued'
+                ? 'Queued'
+                : `Executing SQL: ${runJob.processed} / ${runJob.total} steps`}
+            </p>
+          )}
           {runResult !== null && (
             <p className="result-message">Executed {runResult.executed} statements.</p>
           )}

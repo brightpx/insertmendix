@@ -1,15 +1,17 @@
 import { useEffect, useId, useState } from 'react'
 import {
   getInsertJob,
+  getStageJob,
   mxcliRun,
   mxcliScript,
   previewSql,
   queueInsertRows,
-  stageRows,
+  queueStageRows,
   type InsertJobSnapshot,
   type InsertResult,
   type MxcliRequest,
   type MxcliRunResult,
+  type ProgressJobSnapshot,
   type SqlPreview,
   type StageResult,
 } from '../api/client'
@@ -145,6 +147,7 @@ export function InsertPanel({
   const mendixEntity = mendixEntityEdit ?? entity
   const [projectPath, setProjectPath] = useState('')
   const [mxcliBusy, setMxcliBusy] = useState<MxcliBusy>('')
+  const [stageJob, setStageJob] = useState<ProgressJobSnapshot<StageResult> | null>(null)
   const [mxcliResults, setMxcliResults] = useState<MxcliResults | null>(null)
   const [mxcliError, setMxcliError] = useState('')
 
@@ -253,10 +256,28 @@ export function InsertPanel({
   async function handleStage() {
     setMxcliBusy('stage')
     setMxcliError('')
+    setStageJob(null)
     try {
-      const staged = await stageRows(toConnectionRequest(staging), entity, rowValues(rows))
-      // The staging table was rebuilt: the old script and run output are gone.
-      recordMxcli({ staged, mdl: '', run: null })
+      const started = await queueStageRows(
+        toConnectionRequest(staging),
+        entity,
+        rowValues(rows),
+      )
+      for (;;) {
+        const job = await getStageJob(started.jobId)
+        setStageJob(job)
+        if (job.status === 'done') {
+          if (job.result !== undefined) {
+            // The staging table was rebuilt: the old script and run output are gone.
+            recordMxcli({ staged: job.result, mdl: '', run: null })
+          }
+          break
+        }
+        if (job.status === 'error') {
+          throw new Error(job.error ?? 'Could not write to the staging database')
+        }
+        await new Promise((resolve) => setTimeout(resolve, QUEUE_POLL_MS))
+      }
     } catch (error) {
       setMxcliError(errorMessage(error))
     } finally {
@@ -389,11 +410,10 @@ export function InsertPanel({
             onClick={handleExecute}
             disabled={!canExecute}
             busy={executing}
-            progress={
-              insertJob !== null && insertJob.status === 'running'
-                ? { value: insertJob.processedRows, max: insertJob.totalRows }
-                : null
-            }
+            progress={{
+              value: insertJob?.processedRows ?? 0,
+              max: insertJob?.totalRows && insertJob.totalRows > 0 ? insertJob.totalRows : rows.length,
+            }}
             progressLabel="Insert progress"
           >
             {executing ? 'Executing...' : 'Execute'}
@@ -460,6 +480,10 @@ export function InsertPanel({
               onClick={handleStage}
               disabled={mxcliBusy !== '' || rows.length === 0}
               busy={mxcliBusy === 'stage'}
+              progress={{
+                value: stageJob?.processed ?? 0,
+                max: stageJob?.total && stageJob.total > 0 ? stageJob.total : rows.length,
+              }}
               progressLabel="Stage rows progress"
             >
               Stage rows
@@ -489,6 +513,12 @@ export function InsertPanel({
           {mxcliError !== '' && (
             <p className="error-message" role="alert">
               {mxcliError}
+            </p>
+          )}
+          {mxcliBusy === 'stage' && stageJob !== null && stageJob.status !== 'done' && (
+            <p className="insert-hint" role="status">
+              {stageJob.status === 'queued' ? 'Queued' : 'Staging'}: {stageJob.processed} /{' '}
+              {stageJob.total} rows
             </p>
           )}
           {currentMxcli !== null && currentMxcli.staged !== null && (

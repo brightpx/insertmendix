@@ -1,5 +1,11 @@
 import type { MendixDb } from '../db/MendixDb';
-import { directInsert, InsertRequestError, type RowValues } from '../insert/directInsert';
+import {
+  directInsert,
+  InsertRequestError,
+  type DirectInsertOptions,
+  type InsertResult,
+  type RowValues,
+} from '../insert/directInsert';
 import { entityDetail, listEntities } from '../metadata/metadata';
 import {
   parseInsertExpressions,
@@ -421,8 +427,8 @@ export async function bulkImport(
   entity: string,
   sql: string,
   systemUserId: bigint,
-): Promise<BulkImportResult> {
+  options: DirectInsertOptions = {},
+): Promise<InsertResult> {
   const plan = await planBulkImport(db, entity, sql);
-  const result = await directInsert(db, entity, plan.rows, systemUserId);
-  return { inserted: result.inserted };
+  return directInsert(db, entity, plan.rows, systemUserId, options);
 }

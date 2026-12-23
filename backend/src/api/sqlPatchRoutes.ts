@@ -1,7 +1,8 @@
 import express, { type Response, type Router } from 'express';
+import { ProgressQueue } from '../jobs/progressQueue';
 import { PatchRequestError } from '../patch/patchTable';
 import { patchSql, runSqlPatch } from '../patch/sqlPatcher';
-import { connectedDb } from './connectionRoutes';
+import { connectedDb, SESSION_HEADER } from './connectionRoutes';
 import type { SessionStore } from './sessionStore';
 
 export interface SqlPatchRouterOptions {
@@ -34,6 +35,7 @@ function respondError(res: Response, error: unknown, fallback: string): void {
  */
 export function createSqlPatchRouter({ sessions }: SqlPatchRouterOptions): Router {
   const router = express.Router();
+  const patchQueue = new ProgressQueue();
 
   router.post('/sql/patch', async (req, res) => {
     const db = connectedDb(req, res, sessions);
@@ -60,6 +62,94 @@ export function createSqlPatchRouter({ sessions }: SqlPatchRouterOptions): Route
     } catch (error) {
       respondError(res, error, 'Could not read from the database');
     }
+  });
+
+  router.post('/sql/patch/queue', async (req, res) => {
+    const db = connectedDb(req, res, sessions);
+    if (db === undefined) {
+      return;
+    }
+    const sql = readSql(req.body);
+    if (sql === undefined) {
+      res.status(400).json({ error: 'sql is required' });
+      return;
+    }
+    const sessionId = req.header(SESSION_HEADER);
+    if (sessionId === undefined || sessionId === '') {
+      res.status(400).json({ error: `${SESSION_HEADER} header is required` });
+      return;
+    }
+    const job = patchQueue.enqueue({
+      sessionId,
+      total: 0,
+      run: (onProgress) => patchSql(db, sql, { onProgress }),
+      describeError: (error) =>
+        error instanceof PatchRequestError ? error.message : 'Could not read from the database',
+    });
+    res.status(202).json({ jobId: job.id, totalRows: job.total });
+  });
+
+  router.get('/sql/patch/queue/:jobId', (req, res) => {
+    const db = connectedDb(req, res, sessions);
+    if (db === undefined) {
+      return;
+    }
+    const sessionId = req.header(SESSION_HEADER);
+    const job = patchQueue.get(req.params.jobId);
+    if (job === undefined || sessionId === undefined || job.sessionId !== sessionId) {
+      res.status(404).json({ error: 'Unknown patch SQL job' });
+      return;
+    }
+    res.json(patchQueue.snapshot(job));
+  });
+
+  router.post('/sql/patch/run/queue', async (req, res) => {
+    const db = connectedDb(req, res, sessions);
+    if (db === undefined) {
+      return;
+    }
+    const body = req.body as Record<string, unknown> | null;
+    const sql = readSql(req.body);
+    if (sql === undefined) {
+      res.status(400).json({ error: 'sql is required' });
+      return;
+    }
+    const confirmDatabaseName = body?.confirmDatabaseName;
+    if (typeof confirmDatabaseName !== 'string') {
+      res.status(400).json({ error: 'confirmDatabaseName is required' });
+      return;
+    }
+    if (confirmDatabaseName !== db.database) {
+      res.status(409).json({ error: 'confirmDatabaseName does not match the connected database' });
+      return;
+    }
+    const sessionId = req.header(SESSION_HEADER);
+    if (sessionId === undefined || sessionId === '') {
+      res.status(400).json({ error: `${SESSION_HEADER} header is required` });
+      return;
+    }
+    const job = patchQueue.enqueue({
+      sessionId,
+      total: 2,
+      run: (onProgress) => runSqlPatch(db, sql, confirmDatabaseName, { onProgress }),
+      describeError: (error) =>
+        error instanceof PatchRequestError ? error.message : 'Could not write to the database',
+    });
+    res.status(202).json({ jobId: job.id, totalRows: job.total });
+  });
+
+  router.get('/sql/patch/run/queue/:jobId', (req, res) => {
+    const db = connectedDb(req, res, sessions);
+    if (db === undefined) {
+      return;
+    }
+    const sessionId = req.header(SESSION_HEADER);
+    const job = patchQueue.get(req.params.jobId);
+    if (job === undefined || sessionId === undefined || job.sessionId !== sessionId) {
+      res.status(404).json({ error: 'Unknown patch SQL run job' });
+      return;
+    }
+    res.json(patchQueue.snapshot(job));
   });
 
   router.post('/sql/patch/run', async (req, res) => {

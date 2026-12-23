@@ -1,12 +1,15 @@
 import express, { type Response, type Router } from 'express';
 import { bulkImport, bulkTemplate, previewBulkImport } from '../bulk/sqlBulkImport';
 import { InsertRequestError } from '../insert/directInsert';
-import { connectedDb } from './connectionRoutes';
+import { InsertQueue } from '../insert/insertQueue';
+import { connectedDb, SESSION_HEADER } from './connectionRoutes';
 import { parseObjectId, type Checked } from './insertRoutes';
 import type { SessionStore } from './sessionStore';
 
 export interface BulkRouterOptions {
   sessions: SessionStore;
+  /** Shared serial queue with direct insert so long writes run one at a time. */
+  queue?: InsertQueue;
 }
 
 /** Reads the entity name from a request body. */
@@ -53,7 +56,7 @@ function respondError(res: Response, error: unknown, fallback: string): void {
  * Nothing here logs or persists connection details; the session holds the
  * open database in memory.
  */
-export function createBulkRouter({ sessions }: BulkRouterOptions): Router {
+export function createBulkRouter({ sessions, queue = new InsertQueue() }: BulkRouterOptions): Router {
   const router = express.Router();
 
   router.post('/bulk/template', async (req, res) => {
@@ -116,10 +119,66 @@ export function createBulkRouter({ sessions }: BulkRouterOptions): Router {
     }
     try {
       const result = await bulkImport(db, parsed.value.entity, parsed.value.sql, userId.value);
-      res.json(result);
+      res.json({ inserted: result.inserted });
     } catch (error) {
       respondError(res, error, 'Could not write to the database');
     }
+  });
+
+  /**
+   * Queued bulk import: validates like /bulk/import, then hands the work to
+   * the shared serial queue and returns a job id to poll for row progress.
+   */
+  router.post('/bulk/import/queue', async (req, res) => {
+    const db = connectedDb(req, res, sessions);
+    if (db === undefined) {
+      return;
+    }
+    const parsed = readEntityAndSql(req.body);
+    if (!parsed.ok) {
+      res.status(400).json({ error: parsed.error });
+      return;
+    }
+    const { systemUserId, confirmDatabaseName } = req.body as Record<string, unknown>;
+    const userId = parseObjectId(systemUserId, 'systemUserId');
+    if (!userId.ok) {
+      res.status(400).json({ error: userId.error });
+      return;
+    }
+    if (typeof confirmDatabaseName !== 'string') {
+      res.status(400).json({ error: 'confirmDatabaseName is required' });
+      return;
+    }
+    if (confirmDatabaseName !== db.database) {
+      res.status(409).json({ error: 'confirmDatabaseName does not match the connected database' });
+      return;
+    }
+    const id = req.header(SESSION_HEADER);
+    if (id === undefined || id === '') {
+      res.status(400).json({ error: `${SESSION_HEADER} header is required` });
+      return;
+    }
+    const { entity, sql } = parsed.value;
+    const job = queue.enqueue({
+      sessionId: id,
+      totalRows: 0,
+      run: (onProgress) => bulkImport(db, entity, sql, userId.value, { onProgress }),
+    });
+    res.status(202).json({ jobId: job.id, totalRows: job.totalRows });
+  });
+
+  router.get('/bulk/import/queue/:jobId', (req, res) => {
+    const db = connectedDb(req, res, sessions);
+    if (db === undefined) {
+      return;
+    }
+    const id = req.header(SESSION_HEADER);
+    const job = queue.get(req.params.jobId);
+    if (job === undefined || id === undefined || job.sessionId !== id) {
+      res.status(404).json({ error: 'Unknown import job' });
+      return;
+    }
+    res.json(queue.snapshot(job));
   });
 
   return router;

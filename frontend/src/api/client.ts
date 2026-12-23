@@ -453,6 +453,24 @@ export function bulkTemplate(entity: string): Promise<BulkTemplate> {
   })
 }
 
+/** Queues a bulk import; returns the job to poll for row progress. */
+export function queueBulkImport(
+  entity: string,
+  sql: string,
+  systemUserId: string,
+  confirmDatabaseName: string,
+): Promise<{ jobId: string; totalRows: number }> {
+  return request<{ jobId: string; totalRows: number }>('/bulk/import/queue', {
+    method: 'POST',
+    body: JSON.stringify({ entity, sql, systemUserId, confirmDatabaseName }),
+  })
+}
+
+/** Reads one queued bulk import job's progress/result. */
+export function getBulkImportJob(jobId: string): Promise<InsertJobSnapshot> {
+  return request<InsertJobSnapshot>(`/bulk/import/queue/${encodeURIComponent(jobId)}`)
+}
+
 /** Reads an uploaded .sql file's INSERTs for the entity; never writes. */
 export function previewBulkImport(entity: string, sql: string): Promise<BulkPreview> {
   return request<BulkPreview>('/bulk/preview', {
@@ -480,4 +498,78 @@ export function importBulkSql(
     method: 'POST',
     body: JSON.stringify({ entity, sql, systemUserId, confirmDatabaseName }),
   })
+}
+
+/** One queued helper job with arbitrary result payload and step/row progress. */
+export interface ProgressJobSnapshot<T> {
+  id: string
+  status: 'queued' | 'running' | 'done' | 'error'
+  total: number
+  processed: number
+  result?: T
+  error?: string
+}
+
+/** Queues writing rows to the staging database. */
+export function queueStageRows(
+  staging: ConnectionRequest,
+  entity: string,
+  rows: RowValues[],
+): Promise<{ jobId: string; totalRows: number }> {
+  return request<{ jobId: string; totalRows: number }>('/stage/queue', {
+    method: 'POST',
+    body: JSON.stringify({ staging, entity, rows }),
+  })
+}
+
+/** Reads a queued staging job's progress/result. */
+export function getStageJob(jobId: string): Promise<ProgressJobSnapshot<StageResult>> {
+  return request<ProgressJobSnapshot<StageResult>>(`/stage/queue/${encodeURIComponent(jobId)}`)
+}
+
+/** Queues the patch-table repair; returns the job to poll. */
+export function queuePatchTable(
+  entity: string,
+  confirmDatabaseName: string,
+): Promise<{ jobId: string; totalRows: number }> {
+  return request<{ jobId: string; totalRows: number }>('/patch/run/queue', {
+    method: 'POST',
+    body: JSON.stringify({ entity, confirmDatabaseName }),
+  })
+}
+
+/** Reads a queued patch-table job's progress/result. */
+export function getPatchTableJob(jobId: string): Promise<ProgressJobSnapshot<PatchResult>> {
+  return request<ProgressJobSnapshot<PatchResult>>(`/patch/run/queue/${encodeURIComponent(jobId)}`)
+}
+
+/** Queues checking/patching an uploaded SQL file. */
+export function queuePatchSqlFile(sql: string): Promise<{ jobId: string; totalRows: number }> {
+  return request<{ jobId: string; totalRows: number }>('/sql/patch/queue', {
+    method: 'POST',
+    body: JSON.stringify({ sql }),
+  })
+}
+
+/** Reads a queued SQL-file patch job's progress/result. */
+export function getPatchSqlJob(jobId: string): Promise<ProgressJobSnapshot<SqlPatchResult>> {
+  return request<ProgressJobSnapshot<SqlPatchResult>>(`/sql/patch/queue/${encodeURIComponent(jobId)}`)
+}
+
+/** Queues executing the patched SQL file. */
+export function queueRunPatchedSql(
+  sql: string,
+  confirmDatabaseName: string,
+): Promise<{ jobId: string; totalRows: number }> {
+  return request<{ jobId: string; totalRows: number }>('/sql/patch/run/queue', {
+    method: 'POST',
+    body: JSON.stringify({ sql, confirmDatabaseName }),
+  })
+}
+
+/** Reads a queued patched-SQL execution job's progress/result. */
+export function getPatchSqlRunJob(jobId: string): Promise<ProgressJobSnapshot<SqlPatchRunResult>> {
+  return request<ProgressJobSnapshot<SqlPatchRunResult>>(
+    `/sql/patch/run/queue/${encodeURIComponent(jobId)}`,
+  )
 }

@@ -206,7 +206,14 @@ describe('InsertPanel', () => {
   it('stages the rows, shows the generated script and runs mxcli', async () => {
     const fetchMock = mockFetch({
       '/api/sql/preview': () => ({ sql: 'INSERT INTO [customer] ...', params: [], ids: [] }),
-      '/api/stage': () => ({ table: 'staging_MyModule_Customer', rows: 1 }),
+      '/api/stage/queue/stage-job': () => ({
+        id: 'stage-job',
+        status: 'done',
+        total: 1,
+        processed: 1,
+        result: { table: 'staging_MyModule_Customer', rows: 1 },
+      }),
+      '/api/stage/queue': () => ({ jobId: 'stage-job', totalRows: 1 }),
       '/api/mxcli/script': () => ({ mdl: 'mdl 1;\nimport from source ...' }),
       '/api/mxcli/run': () => ({ exitCode: 0, output: 'Imported 1 row' }),
     })
@@ -233,7 +240,7 @@ describe('InsertPanel', () => {
     expect(await screen.findByText('Exit code: 0')).toBeInTheDocument()
     expect(screen.getByText('Imported 1 row')).toBeInTheDocument()
 
-    const stageCall = fetchMock.mock.calls.find(([url]) => String(url) === '/api/stage')
+    const stageCall = fetchMock.mock.calls.find(([url]) => String(url) === '/api/stage/queue')
     expect(stageCall).toBeDefined()
     expect(JSON.parse(String((stageCall![1] as RequestInit).body))).toEqual({
       staging: {

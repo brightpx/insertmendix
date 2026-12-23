@@ -7,9 +7,10 @@ import { promisify } from 'node:util';
 import express, { type Router } from 'express';
 import type { ConnectionConfig, MendixDb } from '../db/MendixDb';
 import type { RowValues } from '../insert/directInsert';
+import { ProgressQueue } from '../jobs/progressQueue';
 import { buildMxcliScript } from '../mxcli/mxcliScript';
 import { readStagingColumns, stageRows, stagingTableName } from '../staging/staging';
-import { type ConnectFactory, validateConnection } from './connectionRoutes';
+import { type ConnectFactory, SESSION_HEADER, validateConnection } from './connectionRoutes';
 import { type Checked, parseRows } from './insertRoutes';
 
 /** What a finished mxcli process reported. */
@@ -206,6 +207,7 @@ async function scriptFor(
  */
 export function createStagingRouter({ connect, exec = defaultExec }: StagingRouterOptions): Router {
   const router = express.Router();
+  const stageQueue = new ProgressQueue();
 
   router.post('/stage', async (req, res) => {
     const parsed = parseStageBody(req.body);
@@ -221,6 +223,36 @@ export function createStagingRouter({ connect, exec = defaultExec }: StagingRout
     } catch {
       res.status(502).json({ error: 'Could not write to the staging database' });
     }
+  });
+
+  router.post('/stage/queue', async (req, res) => {
+    const parsed = parseStageBody(req.body);
+    if (!parsed.ok) {
+      res.status(400).json({ error: parsed.error });
+      return;
+    }
+    const sessionId = req.header(SESSION_HEADER) ?? 'local';
+    const { staging, entity, rows } = parsed.value;
+    const job = stageQueue.enqueue({
+      sessionId,
+      total: rows.length,
+      run: (onProgress) =>
+        withStagingDb(connect, staging, (db) =>
+          stageRows(db, entity, rows, { onProgress }),
+        ),
+      describeError: () => 'Could not write to the staging database',
+    });
+    res.status(202).json({ jobId: job.id, totalRows: job.total });
+  });
+
+  router.get('/stage/queue/:jobId', (req, res) => {
+    const sessionId = req.header(SESSION_HEADER) ?? 'local';
+    const job = stageQueue.get(req.params.jobId);
+    if (job === undefined || job.sessionId !== sessionId) {
+      res.status(404).json({ error: 'Unknown staging job' });
+      return;
+    }
+    res.json(stageQueue.snapshot(job));
   });
 
   router.post('/mxcli/script', async (req, res) => {
