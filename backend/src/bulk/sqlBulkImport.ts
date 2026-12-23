@@ -1,7 +1,13 @@
 import type { MendixDb } from '../db/MendixDb';
 import { directInsert, InsertRequestError, type RowValues } from '../insert/directInsert';
 import { entityDetail, listEntities } from '../metadata/metadata';
-import { parseInsert, splitStatements, type Token, type ValueToken } from '../patch/sqlPatcher';
+import {
+  parseInsertExpressions,
+  splitStatements,
+  type Token,
+  type ValueCell,
+  type ValueToken,
+} from '../patch/sqlPatcher';
 import { placeholder, quoteIdent } from '../sql/dialect';
 
 /**
@@ -72,6 +78,65 @@ function valueText(token: ValueToken): string {
   if (word === 'TRUE') return 'true';
   if (word === 'FALSE') return 'false';
   return token.text;
+}
+
+/** A literal or empty cell as text, or undefined when the cell is an expression. */
+function cellLiteral(cell: ValueCell): string | undefined {
+  if (cell.tokens.length === 0) return '';
+  if (cell.tokens.length !== 1) return undefined;
+  const token = cell.tokens[0]!;
+  if (token.kind === 'string' || token.kind === 'number' || token.kind === 'opaque') {
+    return valueText(token as ValueToken);
+  }
+  if (token.kind === 'word') {
+    const word = String(token.value).toUpperCase();
+    if (word === 'NULL') return '';
+    if (word === 'TRUE') return 'true';
+    if (word === 'FALSE') return 'false';
+  }
+  return undefined;
+}
+
+interface PendingExpression {
+  row: RowValues;
+  key: string;
+  expression: string;
+}
+
+/**
+ * Evaluates SQL expressions used in VALUES (for example RIGHT(REPLICATE(...))
+ * or a scalar subquery) against the connected database, read-only, and fills
+ * the waiting row cells with their string result. Chunked so one SELECT does
+ * not grow past the database's column limit.
+ */
+async function evaluateBulkExpressions(
+  db: MendixDb,
+  pending: PendingExpression[],
+): Promise<void> {
+  const CHUNK = 40;
+  const castType = db.dialect === 'postgres' ? 'TEXT' : 'NVARCHAR(MAX)';
+  for (let start = 0; start < pending.length; start += CHUNK) {
+    const chunk = pending.slice(start, start + CHUNK);
+    const columns = chunk
+      .map((item, index) => `CAST((${item.expression}) AS ${castType}) AS c${index}`)
+      .join(', ');
+    let result: Record<string, unknown>[];
+    try {
+      result = await db.query<Record<string, unknown>>(`SELECT ${columns}`);
+    } catch {
+      throw new InsertRequestError(
+        'Could not evaluate a SQL expression in the file; Bulk import can evaluate read-only expressions without variables. Use Patch SQL file for scripts with DECLARE/variables.',
+      );
+    }
+    const values = result[0];
+    if (values === undefined) {
+      throw new InsertRequestError('Could not evaluate a SQL expression in the file');
+    }
+    chunk.forEach((item, index) => {
+      const value = values[`c${index}`];
+      item.row[item.key] = value === null || value === undefined ? '' : String(value);
+    });
+  }
 }
 
 function wordIs(token: Token | undefined, word: string): boolean {
@@ -149,15 +214,19 @@ async function planBulkImport(db: MendixDb, entity: string, sql: string): Promis
     }
   };
   let skippedStatements = 0;
+  const pendingExpressions: PendingExpression[] = [];
 
   for (const statement of splitStatements(sql)) {
-    const parsed = parseInsert(statement.tokens);
+    const parsed = parseInsertExpressions(statement.tokens, {
+      allowEmptyCells: true,
+      allowTrailingComma: true,
+    });
     if (parsed === null) {
       const named = insertTableName(statement.tokens);
       if (named !== undefined) rememberTable(named);
       if (named !== undefined && named.toLowerCase() === table.toLowerCase()) {
         throw new InsertRequestError(
-          `An INSERT into "${table}" is not in the supported shape: Bulk import reads literal VALUES only (no expressions, empty cells or variables). For SQL scripts, use Patch SQL file.`,
+          `An INSERT into "${table}" could not be read: expected INSERT INTO <table> (<columns>) VALUES (...). For SQL scripts, use Patch SQL file.`,
         );
       }
       skippedStatements += 1;
@@ -190,13 +259,24 @@ async function planBulkImport(db: MendixDb, entity: string, sql: string): Promis
       return key;
     });
 
-    for (const values of parsed.rows) {
+    for (const cells of parsed.rows) {
       const row: RowValues = {};
-      values.forEach((token, columnIndex) => {
+      cells.forEach((cell, columnIndex) => {
         const key = keys[columnIndex];
-        if (key !== null && key !== undefined) {
-          row[key] = valueText(token);
+        if (key === null || key === undefined) return;
+        const literal = cellLiteral(cell);
+        if (literal !== undefined) {
+          row[key] = literal;
+          return;
         }
+        // An empty cell is NULL/not set; any other multi-token cell is a SQL
+        // expression, evaluated read-only against the database after parsing.
+        row[key] = '';
+        pendingExpressions.push({
+          row,
+          key,
+          expression: sql.slice(cell.start, cell.end),
+        });
       });
       rows.push(row);
     }
@@ -206,6 +286,9 @@ async function planBulkImport(db: MendixDb, entity: string, sql: string): Promis
     throw new InsertRequestError(
       `Unknown columns for entity "${entity}": ${[...new Set(unknownColumns)].join(', ')}`,
     );
+  }
+  if (pendingExpressions.length > 0) {
+    await evaluateBulkExpressions(db, pendingExpressions);
   }
   if (rows.length === 0) {
     let message = `No INSERT rows for table "${table}" were found in the SQL file.`;

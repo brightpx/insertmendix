@@ -323,7 +323,10 @@ function simpleNumberToken(cell: ValueCell | undefined): Token | undefined {
  * expressions, tracking parentheses so a function call's commas do not split
  * a value. Returns null when the statement is anything else.
  */
-export function parseInsertExpressions(tokens: Token[]): ParsedInsertExpressions | null {
+export function parseInsertExpressions(
+  tokens: Token[],
+  options: { allowEmptyCells?: boolean; allowTrailingComma?: boolean } = {},
+): ParsedInsertExpressions | null {
   let index = 0;
   const peek = (): Token | undefined => tokens[index];
 
@@ -380,14 +383,21 @@ export function parseInsertExpressions(tokens: Token[]): ParsedInsertExpressions
         depth += 1;
       } else if (punctIs(token, ')')) {
         if (depth === 0) {
-          if (cellTokens.length === 0 || start === undefined || end === undefined) return null;
-          return { cell: { tokens: cellTokens, start, end }, terminator: ')' };
+          if (cellTokens.length === 0) {
+            if (!options.allowEmptyCells) return null;
+            return { cell: { tokens: [], start: token.start, end: token.start }, terminator: ')' };
+          }
+          return { cell: { tokens: cellTokens, start: start!, end: end! }, terminator: ')' };
         }
         depth -= 1;
       } else if (punctIs(token, ',') && depth === 0) {
-        if (cellTokens.length === 0 || start === undefined || end === undefined) return null;
+        if (cellTokens.length === 0) {
+          if (!options.allowEmptyCells) return null;
+          index += 1;
+          return { cell: { tokens: [], start: token.start, end: token.start }, terminator: ',' };
+        }
         index += 1;
-        return { cell: { tokens: cellTokens, start, end }, terminator: ',' };
+        return { cell: { tokens: cellTokens, start: start!, end: end! }, terminator: ',' };
       }
       if (start === undefined) start = token.start;
       end = token.end;
@@ -415,6 +425,15 @@ export function parseInsertExpressions(tokens: Token[]): ParsedInsertExpressions
     rows.push(row);
     if (punctIs(peek(), ',')) {
       index += 1;
+      // A trailing comma after the last row (and any comments after it) is a
+      // common generator quirk; when allowed, the values end there.
+      if (
+        options.allowTrailingComma &&
+        tokens.slice(index).every((token) => token.kind === 'comment')
+      ) {
+        index = tokens.length;
+        break;
+      }
       continue;
     }
     break;

@@ -83,6 +83,46 @@ describe('bulk preview table mismatch', () => {
   });
 });
 
+describe('bulk preview values', () => {
+  it('treats empty cells as NULL and evaluates expressions against the database', async () => {
+    const db = fakeMendixDb(
+      new Map<SqlPattern, unknown[]>([
+        [/FROM mendixsystem\$entity\b/, [{ table_name: 'customer' }]],
+        [
+          /FROM mendixsystem\$attribute/,
+          [
+            { attribute_name: 'Name', column_name: 'name', type: 30, length: 100, is_auto_number: false },
+            { attribute_name: 'Code', column_name: 'code', type: 30, length: 100, is_auto_number: false },
+          ],
+        ],
+        [/FROM information_schema\.columns/, [
+          { column_name: 'name', data_type: 'nvarchar' },
+          { column_name: 'code', data_type: 'nvarchar' },
+        ]],
+        [/FROM mendixsystem\$association/, []],
+        [/FROM mendixsystem\$entityidentifier/, [{ short_id: '95', object_sequence: '10' }]],
+        [/^SELECT CAST\(/, [{ c0: 'ABC', c1: 'DEF' }]],
+      ]),
+      'sqlserver',
+      { database: 'mendix' },
+    );
+
+    const preview = await previewBulkImport(
+      db,
+      'MyModule.Customer',
+      "INSERT INTO [customer] ([id], [name], [code]) VALUES (0, N'Ada', (UPPER('abc'))), (0, , (UPPER('def'))),",
+    );
+
+    expect(preview.rowCount).toBe(2);
+    expect(preview.mappedColumns).toEqual(['Name', 'Code']);
+    expect(preview.ignoredColumns).toEqual(['id']);
+    expect(preview.sampleRows).toEqual([
+      { Name: 'Ada', Code: 'ABC' },
+      { Name: '', Code: 'DEF' },
+    ]);
+  });
+});
+
 describe('bulkTemplate', () => {
   it('lists only writable columns and leaves id/managed/auto/binary columns out', async () => {
     const template = await bulkTemplate(customerFake(), 'MyModule.Customer');
