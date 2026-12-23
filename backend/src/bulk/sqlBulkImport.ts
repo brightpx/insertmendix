@@ -1,6 +1,6 @@
 import type { MendixDb } from '../db/MendixDb';
 import { directInsert, InsertRequestError, type RowValues } from '../insert/directInsert';
-import { entityDetail } from '../metadata/metadata';
+import { entityDetail, listEntities } from '../metadata/metadata';
 import { parseInsert, splitStatements, type Token, type ValueToken } from '../patch/sqlPatcher';
 import { placeholder, quoteIdent } from '../sql/dialect';
 
@@ -142,20 +142,28 @@ async function planBulkImport(db: MendixDb, entity: string, sql: string): Promis
   const ignoredColumns: string[] = [];
   const ignoredSeen = new Set<string>();
   const unknownColumns: string[] = [];
+  const fileTables: string[] = [];
+  const rememberTable = (name: string) => {
+    if (!fileTables.some((seen) => seen.toLowerCase() === name.toLowerCase())) {
+      fileTables.push(name);
+    }
+  };
   let skippedStatements = 0;
 
   for (const statement of splitStatements(sql)) {
     const parsed = parseInsert(statement.tokens);
     if (parsed === null) {
       const named = insertTableName(statement.tokens);
+      if (named !== undefined) rememberTable(named);
       if (named !== undefined && named.toLowerCase() === table.toLowerCase()) {
         throw new InsertRequestError(
-          `An INSERT into "${table}" is not in the supported shape (column list plus literal VALUES)`,
+          `An INSERT into "${table}" is not in the supported shape: Bulk import reads literal VALUES only (no expressions, empty cells or variables). For SQL scripts, use Patch SQL file.`,
         );
       }
       skippedStatements += 1;
       continue;
     }
+    rememberTable(parsed.table);
     if (parsed.table.toLowerCase() !== table.toLowerCase()) {
       skippedStatements += 1;
       continue;
@@ -200,7 +208,23 @@ async function planBulkImport(db: MendixDb, entity: string, sql: string): Promis
     );
   }
   if (rows.length === 0) {
-    throw new InsertRequestError(`No INSERT rows for table "${table}" were found in the SQL file`);
+    let message = `No INSERT rows for table "${table}" were found in the SQL file.`;
+    if (fileTables.length > 0) {
+      let entities: Awaited<ReturnType<typeof listEntities>> = [];
+      try {
+        entities = await listEntities(db);
+      } catch {
+        // The suggestion is best-effort; keep the plain table names.
+      }
+      const described = fileTables.map((name) => {
+        const match = entities.find(
+          (candidate) => candidate.tableName.toLowerCase() === name.toLowerCase(),
+        );
+        return match === undefined ? name : `${name} (${match.entityName})`;
+      });
+      message += ` The file inserts into: ${described.join(', ')} - select that entity in the sidebar and upload again.`;
+    }
+    throw new InsertRequestError(message);
   }
 
   return {

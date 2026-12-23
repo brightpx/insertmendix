@@ -2,7 +2,7 @@ import request from 'supertest';
 import { describe, expect, it } from 'vitest';
 import { createApp } from '../app';
 import { fakeMendixDb, type FakeMendixDb, type SqlPattern } from '../db/fakeMendixDb';
-import { bulkTemplate } from './sqlBulkImport';
+import { bulkTemplate, previewBulkImport } from './sqlBulkImport';
 
 const header = { 'x-session-id': 'session-1' };
 
@@ -55,6 +55,33 @@ function customerFake(): FakeMendixDb {
     { database: 'mendix' },
   );
 }
+
+describe('bulk preview table mismatch', () => {
+  it('names the table and entity the file actually inserts into', async () => {
+    const db = fakeMendixDb(
+      new Map<SqlPattern, unknown[]>([
+        [/WHERE entity_name = @p1/, [{ table_name: 'amlo$amlo101' }]],
+        [
+          /FROM mendixsystem\$entity\b/,
+          [
+            { entity_name: 'AMLO.AMLO101', table_name: 'amlo$amlo101', superentity_id: null },
+            { entity_name: 'CC.Customer', table_name: 'cc$customer', superentity_id: null },
+          ],
+        ],
+        [/FROM mendixsystem\$attribute/, []],
+        [/FROM information_schema\.columns/, []],
+        [/FROM mendixsystem\$association/, []],
+        [/FROM mendixsystem\$entityidentifier/, [{ short_id: '95', object_sequence: '10' }]],
+      ]),
+      'sqlserver',
+      { database: 'mendix' },
+    );
+
+    await expect(
+      previewBulkImport(db, 'AMLO.AMLO101', "INSERT INTO [cc$customer] ([id], [name]) VALUES (1, 'x');"),
+    ).rejects.toThrow(/cc\$customer \(CC\.Customer\).*select that entity/i);
+  });
+});
 
 describe('bulkTemplate', () => {
   it('lists only writable columns and leaves id/managed/auto/binary columns out', async () => {
