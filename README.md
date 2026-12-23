@@ -74,6 +74,9 @@ npm start
   associations are listed read-only with a note (their junction row is not part
   of the entity row), and the mxcli import path imports attributes only.
 - Add row, add N empty rows (1-1000 at a time), delete row.
+- **Lazy rows:** rows are rendered 50 per page with Previous/Next and a
+  `Rows x–y of N` counter, so 1000+ rows (and 100+ columns) do not create
+  100,000 inputs in the DOM at once; every row is still inserted.
 - An empty cell means "not set": the column is left to the database on the direct
   path and becomes `NULL` when staging.
 
@@ -82,6 +85,11 @@ npm start
 - The **Direct** tab shows the SQL that would run, a **System user id** picker for
   `owner`/`changed_by` columns, and **Execute**, which stays disabled until the
   connected database's name is typed exactly.
+- The SQL preview builds only the first 50 rows (with a note when there are more)
+  so large row sets stay responsive; Execute still inserts every row.
+- **Execute runs through a serial queue:** each request gets a job id, runs one
+  at a time (each job in its own transaction with the sequence advance), and
+  polls progress (`Queued`/`Inserting x / y rows`) until done or error.
 - The **System user id** picker is a combobox that lazily searches the app's
   `System.User` table by user name or id (20 per page, **Load more** for the next
   page), autocorrects an exact name or id to `Name (id)`, and sends the chosen

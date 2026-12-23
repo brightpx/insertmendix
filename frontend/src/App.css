@@ -408,6 +408,24 @@ input::placeholder {
   max-width: 180px;
 }
 
+.rows-pagination {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 14px;
+}
+
+.rows-pagination button {
+  font: inherit;
+  padding: 6px 14px;
+}
+
+.rows-page-info {
+  font-size: 13px;
+  color: var(--text);
+}
+
 .rows-actions {
   display: flex;
   align-items: center;
@@ -509,6 +527,17 @@ input::placeholder {
 .result-message {
   font-weight: 600;
   margin: 12px 0 4px;
+}
+
+.insert-queue-status {
+  margin-top: 12px;
+}
+
+.insert-queue-status progress {
+  width: 100%;
+  max-width: 420px;
+  height: 10px;
+  accent-color: var(--accent);
 }
 
 .result-ids {

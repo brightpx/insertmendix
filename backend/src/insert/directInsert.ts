@@ -17,6 +17,8 @@ export interface DirectInsertOptions {
   now?: Date;
   /** 7-bit random suffix for each generated id; defaults to a random value. */
   random?: () => bigint;
+  /** Called after each INSERT batch with the running row count. */
+  onProgress?: (processedRows: number, totalRows: number) => void;
 }
 
 /** What a direct insert wrote. */
@@ -460,8 +462,15 @@ export async function directInsert(
     // Planned inside the transaction so the ids come from the current
     // sequence, not from a preview taken earlier.
     const plan = await planInsert(tx, entity, rows, systemUserId, options);
+    const total = plan.ids.length;
+    let processed = 0;
+    options.onProgress?.(0, total);
     for (const statement of [...plan.statements, ...plan.sequenceUpdates]) {
       await tx.execute(statement.sql, statement.params);
+      if (statement.rowCount !== undefined) {
+        processed += statement.rowCount;
+        options.onProgress?.(Math.min(processed, total), total);
+      }
     }
     return { inserted: plan.ids.length, ids: plan.ids };
   });

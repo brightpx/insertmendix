@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { AttributeMeta, RowDraft } from '../types'
 import { InsertPanel, type InsertPanelProps } from './InsertPanel'
@@ -76,7 +76,15 @@ describe('InsertPanel', () => {
   it('keeps Execute disabled until the typed database name matches', async () => {
     const fetchMock = mockFetch({
       '/api/sql/preview': () => ({ sql: 'INSERT INTO [customer] ...', params: [], ids: [] }),
-      '/api/insert': () => ({ inserted: 1, ids: ['456'] }),
+      '/api/insert/queue/job-1': () => ({
+        id: 'job-1',
+        status: 'done',
+        totalRows: 1,
+        processedRows: 1,
+        inserted: 1,
+        ids: ['456'],
+      }),
+      '/api/insert/queue': () => ({ jobId: 'job-1', totalRows: 1 }),
     })
     renderPanel()
     await screen.findByText(/INSERT INTO \[customer\]/)
@@ -94,7 +102,7 @@ describe('InsertPanel', () => {
     expect(await screen.findByText('Inserted 1 row.')).toBeInTheDocument()
     expect(screen.getByText(/456/)).toBeInTheDocument()
 
-    const insertCall = fetchMock.mock.calls.find(([url]) => String(url) === '/api/insert')
+    const insertCall = fetchMock.mock.calls.find(([url]) => String(url) === '/api/insert/queue')
     expect(insertCall).toBeDefined()
     expect(JSON.parse(String((insertCall![1] as RequestInit).body))).toEqual({
       entity: 'MyModule.Customer',
@@ -102,6 +110,67 @@ describe('InsertPanel', () => {
       systemUserId: '95',
       confirmDatabaseName: 'mendix',
     })
+    expect(
+      fetchMock.mock.calls.some(([url]) => String(url) === '/api/insert/queue/job-1'),
+    ).toBe(true)
+  })
+
+  it('shows queued progress while an insert job runs', async () => {
+    let polls = 0
+    mockFetch({
+      '/api/sql/preview': () => ({ sql: 'INSERT INTO [customer] ...', params: [], ids: [] }),
+      '/api/insert/queue/job-1': () => {
+        polls += 1
+        return polls === 1
+          ? { id: 'job-1', status: 'running', totalRows: 2, processedRows: 1 }
+          : {
+              id: 'job-1',
+              status: 'done',
+              totalRows: 2,
+              processedRows: 2,
+              inserted: 2,
+              ids: ['1', '2'],
+            }
+      },
+      '/api/insert/queue': () => ({ jobId: 'job-1', totalRows: 2 }),
+    })
+    renderPanel({
+      rows: [
+        { key: 'row-1', values: { Name: 'Ada' } },
+        { key: 'row-2', values: { Name: 'Bob' } },
+      ],
+    })
+    await screen.findByText(/INSERT INTO \[customer\]/)
+
+    fireEvent.change(screen.getByLabelText('System user id'), { target: { value: '95' } })
+    fireEvent.change(screen.getByLabelText('Confirm database name'), {
+      target: { value: 'mendix' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Execute' }))
+
+    expect(await screen.findByText('Inserting: 1 / 2 rows')).toBeInTheDocument()
+    expect(await screen.findByText('Inserted 2 rows.')).toBeInTheDocument()
+  })
+
+  it('previews only the first 50 rows when there are many', async () => {
+    const fetchMock = mockFetch({
+      '/api/sql/preview': () => ({ sql: 'INSERT INTO [customer] ...', params: [], ids: [] }),
+    })
+    const rows = Array.from({ length: 60 }, (_, index) => ({
+      key: `row-${index}`,
+      values: { Name: `Name ${index}` },
+    }))
+    renderPanel({ rows })
+
+    await waitFor(() => {
+      const previewCall = fetchMock.mock.calls.find(([url]) => String(url) === '/api/sql/preview')
+      expect(previewCall).toBeDefined()
+      const body = JSON.parse(String((previewCall![1] as RequestInit).body)) as {
+        rows: unknown[]
+      }
+      expect(body.rows).toHaveLength(50)
+    })
+    expect(screen.getByText(/Preview shows the first 50 of 60 rows/)).toBeInTheDocument()
   })
 
   it('shows the server error when the insert is refused', async () => {

@@ -10,6 +10,8 @@ export interface InsertColumn {
 export interface InsertStatement {
   sql: string;
   params: unknown[];
+  /** Rows this statement inserts, when it is a multi-row INSERT. */
+  rowCount?: number;
 }
 
 /**
@@ -92,7 +94,11 @@ export function insertManySql(
     params.push(...row.map((value) => toParam(dialect, value)));
     return tuple;
   });
-  return { sql: `${insertHead(dialect, table, columns)}${tuples.join(', ')}`, params };
+  return {
+    sql: `${insertHead(dialect, table, columns)}${tuples.join(', ')}`,
+    params,
+    rowCount: rows.length,
+  };
 }
 
 /**

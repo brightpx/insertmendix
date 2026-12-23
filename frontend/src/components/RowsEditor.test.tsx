@@ -228,6 +228,33 @@ describe('RowsEditor', () => {
     expect(lastRows(onRows)[0].values).toEqual({ Active: 'true' })
   })
 
+  it('renders only one page of rows and pages through the rest', () => {
+    const onRows = vi.fn()
+    render(<Host attributes={[attribute()]} onRows={onRows} />)
+
+    fireEvent.change(screen.getByLabelText('Empty rows to add'), { target: { value: '120' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Add empty rows' }))
+
+    expect(lastRows(onRows)).toHaveLength(120)
+    // Only the first page (50 rows) is in the DOM.
+    expect(screen.getAllByLabelText(/^Name row /)).toHaveLength(50)
+    expect(screen.getByLabelText('Name row 1')).toBeInTheDocument()
+    expect(screen.queryByLabelText('Name row 51')).not.toBeInTheDocument()
+    expect(screen.getByText(/Rows 1–50 of 120/)).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }))
+    expect(screen.getByLabelText('Name row 51')).toBeInTheDocument()
+    expect(screen.queryByLabelText('Name row 1')).not.toBeInTheDocument()
+
+    fireEvent.change(screen.getByLabelText('Name row 51'), { target: { value: 'Alice' } })
+    expect(lastRows(onRows)[50].values).toEqual({ Name: 'Alice' })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }))
+    expect(screen.getByText(/Rows 101–120 of 120/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled()
+  })
+
   it('asks for an entity when there are no attributes', () => {
     render(<Host attributes={[]} />)
 

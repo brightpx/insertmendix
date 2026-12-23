@@ -6,7 +6,8 @@ import {
   previewInsert,
   type RowValues,
 } from '../insert/directInsert';
-import { connectedDb } from './connectionRoutes';
+import { InsertQueue } from '../insert/insertQueue';
+import { connectedDb, SESSION_HEADER } from './connectionRoutes';
 import type { SessionStore } from './sessionStore';
 
 export interface InsertRouterOptions {
@@ -148,6 +149,8 @@ function respondError(res: Response, error: unknown, fallback: string): void {
  */
 export function createInsertRouter({ sessions }: InsertRouterOptions): Router {
   const router = express.Router();
+  // Serial queue for Execute: large inserts wait in order and report progress.
+  const queue = new InsertQueue();
 
   router.post('/sql/preview', async (req, res) => {
     const db = connectedDb(req, res, sessions);
@@ -198,6 +201,56 @@ export function createInsertRouter({ sessions }: InsertRouterOptions): Router {
     } catch (error) {
       respondError(res, error, 'Could not write to the database');
     }
+  });
+
+  /**
+   * Queued direct insert: validates exactly like /insert, then hands the work
+   * to the serial queue and returns a job id to poll. The rows still go in one
+   * transaction with the sequence advance when the job's turn comes.
+   */
+  router.post('/insert/queue', async (req, res) => {
+    const db = connectedDb(req, res, sessions);
+    if (db === undefined) {
+      return;
+    }
+    const parsed = validateBody(req.body, true);
+    if (!parsed.ok) {
+      res.status(400).json({ error: parsed.error });
+      return;
+    }
+    if (parsed.value.confirmDatabaseName !== db.database) {
+      res.status(409).json({ error: 'confirmDatabaseName does not match the connected database' });
+      return;
+    }
+    const id = req.header(SESSION_HEADER);
+    if (id === undefined || id === '') {
+      res.status(400).json({ error: `${SESSION_HEADER} header is required` });
+      return;
+    }
+    const entity = parsed.value.entity;
+    const rows = parsed.value.rows;
+    const systemUserId = parsed.value.systemUserId!;
+    const job = queue.enqueue({
+      sessionId: id,
+      totalRows: rows.length,
+      run: (onProgress) =>
+        directInsert(db, entity, rows, systemUserId, { onProgress }),
+    });
+    res.status(202).json({ jobId: job.id, totalRows: job.totalRows });
+  });
+
+  router.get('/insert/queue/:jobId', (req, res) => {
+    const db = connectedDb(req, res, sessions);
+    if (db === undefined) {
+      return;
+    }
+    const id = req.header(SESSION_HEADER);
+    const job = queue.get(req.params.jobId);
+    if (job === undefined || id === undefined || job.sessionId !== id) {
+      res.status(404).json({ error: 'Unknown insert job' });
+      return;
+    }
+    res.json(queue.snapshot(job));
   });
 
   return router;

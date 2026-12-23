@@ -267,6 +267,22 @@ describe('directInsert', () => {
     expect(db.queries.some((query) => query.sql.startsWith('INSERT INTO'))).toBe(false);
   });
 
+  it('reports progress after each insert batch', async () => {
+    const db = customerFake();
+    const progress: [number, number][] = [];
+
+    await directInsert(db, 'Customer', [{ Name: 'Alice' }, { Name: 'Bob' }, { Name: 'Cara' }], 42n, {
+      now: fixedNow,
+      random: () => 1n,
+      onProgress: (processed, total) => progress.push([processed, total]),
+    });
+
+    expect(progress).toEqual([
+      [0, 3],
+      [3, 3],
+    ]);
+  });
+
   it('previews the SQL and a snapshot of the ids without writing', async () => {
     const db = customerFake();
 
@@ -319,6 +335,52 @@ describe('insert API', () => {
 
     expect(res.status).toBe(200);
     expect(res.body).toEqual({ inserted: 1, ids: [expect.stringMatching(/^\d+$/)] });
+  });
+
+  it('queues an insert and reports progress until it is done', async () => {
+    const { app } = await connectedApp();
+
+    const start = await request(app).post('/api/insert/queue').set(header).send({
+      entity: 'Customer',
+      rows: [{ Name: 'Alice' }, { Name: 'Bob' }],
+      systemUserId: '42',
+      confirmDatabaseName: 'mendix',
+    });
+    expect(start.status).toBe(202);
+    expect(start.body).toEqual({ jobId: expect.any(String), totalRows: 2 });
+
+    let job: Record<string, unknown> | undefined;
+    for (let attempt = 0; attempt < 50; attempt += 1) {
+      const poll = await request(app)
+        .get(`/api/insert/queue/${start.body.jobId}`)
+        .set(header);
+      expect(poll.status).toBe(200);
+      job = poll.body as Record<string, unknown>;
+      if (job.status === 'done' || job.status === 'error') break;
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+
+    expect(job).toEqual({
+      id: start.body.jobId,
+      status: 'done',
+      totalRows: 2,
+      processedRows: 2,
+      inserted: 2,
+      ids: [expect.stringMatching(/^\d+$/), expect.stringMatching(/^\d+$/)],
+    });
+  });
+
+  it('rejects a queued insert with the wrong confirmation name', async () => {
+    const { app } = await connectedApp();
+
+    const res = await request(app).post('/api/insert/queue').set(header).send({
+      entity: 'Customer',
+      rows: [{ Name: 'Alice' }],
+      systemUserId: '42',
+      confirmDatabaseName: 'another_database',
+    });
+
+    expect(res.status).toBe(409);
   });
 
   it('requires a connected session', async () => {

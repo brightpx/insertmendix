@@ -1,10 +1,12 @@
 import { useEffect, useId, useState } from 'react'
 import {
-  insertRows,
+  getInsertJob,
   mxcliRun,
   mxcliScript,
   previewSql,
+  queueInsertRows,
   stageRows,
+  type InsertJobSnapshot,
   type InsertResult,
   type MxcliRequest,
   type MxcliRunResult,
@@ -18,6 +20,12 @@ import { SystemUserPicker } from './SystemUserPicker'
 
 /** How long the rows must be quiet before the advisory preview is requested. */
 const PREVIEW_DELAY_MS = 150
+
+/** The advisory preview only builds this many rows, so 1000+ rows stay fast. */
+export const PREVIEW_ROW_LIMIT = 50
+
+/** How often the UI polls a queued Execute job for progress. */
+const QUEUE_POLL_MS = 250
 
 export interface InsertPanelProps {
   /** The selected entity's name, qualified as the backend catalog lists it. */
@@ -126,6 +134,7 @@ export function InsertPanel({
   const [preview, setPreview] = useState<PreviewState | null>(null)
   const [confirmName, setConfirmName] = useState('')
   const [executing, setExecuting] = useState(false)
+  const [insertJob, setInsertJob] = useState<InsertJobSnapshot | null>(null)
   const [insertResult, setInsertResult] = useState<InsertResult | null>(null)
   const [insertError, setInsertError] = useState('')
 
@@ -145,8 +154,9 @@ export function InsertPanel({
       return
     }
     let cancelled = false
+    const previewRows = directRowValues(rows.slice(0, PREVIEW_ROW_LIMIT))
     const timer = setTimeout(() => {
-      previewSql(entity, directRowValues(rows), systemUserId.trim())
+      previewSql(entity, previewRows, systemUserId.trim())
         .then((result) => {
           if (cancelled) return
           setPreview({ entity, rows, systemUserId, result, error: '' })
@@ -181,8 +191,26 @@ export function InsertPanel({
     setExecuting(true)
     setInsertError('')
     setInsertResult(null)
+    setInsertJob(null)
     try {
-      setInsertResult(await insertRows(entity, directRowValues(rows), systemUserId.trim(), confirmName))
+      const started = await queueInsertRows(
+        entity,
+        directRowValues(rows),
+        systemUserId.trim(),
+        confirmName,
+      )
+      for (;;) {
+        const job = await getInsertJob(started.jobId)
+        setInsertJob(job)
+        if (job.status === 'done') {
+          setInsertResult({ inserted: job.inserted ?? 0, ids: job.ids ?? [] })
+          break
+        }
+        if (job.status === 'error') {
+          throw new Error(job.error ?? 'Could not write to the database')
+        }
+        await new Promise((resolve) => setTimeout(resolve, QUEUE_POLL_MS))
+      }
     } catch (error) {
       setInsertError(errorMessage(error))
     } finally {
@@ -318,6 +346,12 @@ export function InsertPanel({
           />
 
           <h3>SQL preview</h3>
+          {rows.length > PREVIEW_ROW_LIMIT && (
+            <p className="insert-hint">
+              Preview shows the first {PREVIEW_ROW_LIMIT} of {rows.length} rows; Execute inserts
+              all {rows.length} rows.
+            </p>
+          )}
           {currentPreview === null ? (
             <p className="insert-hint">
               {rows.length === 0 ? 'Add rows to see the SQL.' : 'Loading the preview...'}
@@ -352,6 +386,16 @@ export function InsertPanel({
           <button type="button" onClick={handleExecute} disabled={!canExecute}>
             {executing ? 'Executing...' : 'Execute'}
           </button>
+
+          {insertJob !== null && insertJob.status !== 'done' && (
+            <div className="insert-queue-status" role="status">
+              <p className="result-message">
+                {insertJob.status === 'queued' ? 'Queued' : 'Inserting'}:{' '}
+                {insertJob.processedRows} / {insertJob.totalRows} rows
+              </p>
+              <progress max={insertJob.totalRows} value={insertJob.processedRows} />
+            </div>
+          )}
 
           {insertError !== '' && (
             <p className="error-message" role="alert">

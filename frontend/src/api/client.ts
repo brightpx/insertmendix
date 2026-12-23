@@ -250,6 +250,35 @@ export interface InsertResult {
   ids: string[]
 }
 
+/** One queued direct insert's state, as polled from the backend queue. */
+export interface InsertJobSnapshot {
+  id: string
+  status: 'queued' | 'running' | 'done' | 'error'
+  totalRows: number
+  processedRows: number
+  inserted?: number
+  ids?: string[]
+  error?: string
+}
+
+/** Queues the rows for direct insert; returns the job to poll. */
+export function queueInsertRows(
+  entity: string,
+  rows: RowValues[],
+  systemUserId: string,
+  confirmDatabaseName: string,
+): Promise<{ jobId: string; totalRows: number }> {
+  return request<{ jobId: string; totalRows: number }>('/insert/queue', {
+    method: 'POST',
+    body: JSON.stringify({ entity, rows, systemUserId, confirmDatabaseName }),
+  })
+}
+
+/** Reads one queued insert job's current progress/result. */
+export function getInsertJob(jobId: string): Promise<InsertJobSnapshot> {
+  return request<InsertJobSnapshot>(`/insert/queue/${encodeURIComponent(jobId)}`)
+}
+
 /** Inserts the rows directly; the database name must be typed to confirm. */
 export function insertRows(
   entity: string,
