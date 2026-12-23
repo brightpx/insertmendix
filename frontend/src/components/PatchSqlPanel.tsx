@@ -6,7 +6,9 @@ import {
   type SqlPatchRunResult,
 } from '../api/client'
 import { paginate } from '../pagination'
+import { BusyButton } from './BusyButton'
 import { Pager } from './Pager'
+import { ProgressBar } from './ProgressBar'
 
 /** Mapping rows shown per page; a large file can rewrite thousands of ids. */
 const MAPPING_PAGE_SIZE = 50
@@ -115,7 +117,12 @@ export function PatchSqlPanel({ databaseName }: PatchSqlPanelProps) {
         <input id={fileFieldId} type="file" accept=".sql,text/plain" onChange={handleFile} />
       </div>
 
-      {patching && <p className="insert-hint">Patching {fileName}...</p>}
+      {patching && (
+        <div className="inline-progress" role="status">
+          <p className="insert-hint">Patching {fileName}...</p>
+          <ProgressBar label="Patch SQL file progress" />
+        </div>
+      )}
 
       {error !== '' && (
         <p className="error-message" role="alert">
@@ -201,9 +208,15 @@ export function PatchSqlPanel({ databaseName }: PatchSqlPanelProps) {
               : `Type "${databaseName}" exactly to enable Execute.`}
           </p>
 
-          <button type="button" onClick={handleExecute} disabled={!canExecute}>
+          <BusyButton
+            type="button"
+            onClick={handleExecute}
+            disabled={!canExecute}
+            busy={executing}
+            progressLabel="Patch SQL execute progress"
+          >
             {executing ? 'Executing...' : 'Execute'}
-          </button>
+          </BusyButton>
           {runResult !== null && (
             <p className="result-message">Executed {runResult.executed} statements.</p>
           )}

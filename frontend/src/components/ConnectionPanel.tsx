@@ -12,6 +12,7 @@ import {
   type ConnectionFormValue,
   type SavedConnection,
 } from '../connectionForm'
+import { BusyButton } from './BusyButton'
 import { ConnectionFields } from './ConnectionFields'
 
 interface ConnectionPanelProps {
@@ -253,16 +254,27 @@ export function ConnectionPanel({
         <ConnectionFields value={connection} onChange={updateConnection} grouped />
 
         <div className="connection-actions">
-          <button type="button" onClick={handleTest} disabled={busy}>
+          <BusyButton
+            type="button"
+            onClick={handleTest}
+            disabled={busy}
+            busy={testing}
+            progressLabel="Test connection progress"
+          >
             {testing ? 'Testing...' : 'Test Connection'}
-          </button>
+          </BusyButton>
           <span className="spacer" />
           <button type="button" onClick={handleCancel} disabled={busy}>
             Cancel
           </button>
-          <button type="submit" disabled={busy}>
+          <BusyButton
+            type="submit"
+            disabled={busy}
+            busy={connecting}
+            progressLabel="Connect progress"
+          >
             {connecting ? 'Connecting...' : 'Connect'}
-          </button>
+          </BusyButton>
         </div>
       </form>
 

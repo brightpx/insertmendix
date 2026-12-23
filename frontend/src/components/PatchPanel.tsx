@@ -6,6 +6,7 @@ import {
   type PatchResult,
 } from '../api/client'
 import { paginate } from '../pagination'
+import { BusyButton } from './BusyButton'
 import { Pager } from './Pager'
 
 /** Invalid ids shown per page; a table can have thousands. */
@@ -112,9 +113,15 @@ export function PatchPanel({ entity, databaseName }: PatchPanelProps) {
         together with every reference.
       </p>
 
-      <button type="button" onClick={handlePreview} disabled={entity === '' || previewing}>
+      <BusyButton
+        type="button"
+        onClick={handlePreview}
+        disabled={entity === '' || previewing}
+        busy={previewing}
+        progressLabel="Patch scan progress"
+      >
         {previewing ? 'Scanning...' : 'Patch table'}
-      </button>
+      </BusyButton>
 
       {current !== null && current.preview !== null && current.preview.invalid.length === 0 && (
         <p className="result-message">No invalid ids in {current.preview.checked} rows.</p>
@@ -179,9 +186,15 @@ export function PatchPanel({ entity, databaseName }: PatchPanelProps) {
               : `Type "${databaseName}" exactly to enable Execute.`}
           </p>
 
-          <button type="button" onClick={handleExecute} disabled={!canExecute}>
+          <BusyButton
+            type="button"
+            onClick={handleExecute}
+            disabled={!canExecute}
+            busy={executing}
+            progressLabel="Patch progress"
+          >
             {executing ? 'Executing...' : 'Execute'}
-          </button>
+          </BusyButton>
         </>
       )}
 

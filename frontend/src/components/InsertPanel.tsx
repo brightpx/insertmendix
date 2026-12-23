@@ -15,6 +15,7 @@ import {
 } from '../api/client'
 import { emptyConnection, toConnectionRequest, type ConnectionFormValue } from '../connectionForm'
 import type { AttributeMeta, RowDraft } from '../types'
+import { BusyButton } from './BusyButton'
 import { ConnectionFields } from './ConnectionFields'
 import { SystemUserPicker } from './SystemUserPicker'
 
@@ -383,9 +384,20 @@ export function InsertPanel({
               : `Type "${databaseName}" exactly to enable Execute.`}
           </p>
 
-          <button type="button" onClick={handleExecute} disabled={!canExecute}>
+          <BusyButton
+            type="button"
+            onClick={handleExecute}
+            disabled={!canExecute}
+            busy={executing}
+            progress={
+              insertJob !== null && insertJob.status === 'running'
+                ? { value: insertJob.processedRows, max: insertJob.totalRows }
+                : null
+            }
+            progressLabel="Insert progress"
+          >
             {executing ? 'Executing...' : 'Execute'}
-          </button>
+          </BusyButton>
 
           {insertJob !== null && insertJob.status !== 'done' && (
             <div className="insert-queue-status" role="status">
@@ -393,7 +405,6 @@ export function InsertPanel({
                 {insertJob.status === 'queued' ? 'Queued' : 'Inserting'}:{' '}
                 {insertJob.processedRows} / {insertJob.totalRows} rows
               </p>
-              <progress max={insertJob.totalRows} value={insertJob.processedRows} />
             </div>
           )}
 
@@ -444,29 +455,35 @@ export function InsertPanel({
           </div>
 
           <div className="insert-actions">
-            <button
+            <BusyButton
               type="button"
               onClick={handleStage}
               disabled={mxcliBusy !== '' || rows.length === 0}
+              busy={mxcliBusy === 'stage'}
+              progressLabel="Stage rows progress"
             >
               Stage rows
-            </button>
-            <button
+            </BusyButton>
+            <BusyButton
               type="button"
               onClick={handleShowScript}
               disabled={mxcliBusy !== '' || !targetReady}
+              busy={mxcliBusy === 'script'}
+              progressLabel="Show script progress"
             >
               Show script
-            </button>
-            <button
+            </BusyButton>
+            <BusyButton
               type="button"
               onClick={handleRunMxcli}
               disabled={
                 mxcliBusy !== '' || !targetReady || currentMxcli === null || currentMxcli.mdl === ''
               }
+              busy={mxcliBusy === 'run'}
+              progressLabel="Run mxcli progress"
             >
               Run mxcli
-            </button>
+            </BusyButton>
           </div>
 
           {mxcliError !== '' && (

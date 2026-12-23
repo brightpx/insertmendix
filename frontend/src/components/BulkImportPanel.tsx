@@ -6,6 +6,8 @@ import {
   type BulkImportResult,
   type BulkPreview,
 } from '../api/client'
+import { BusyButton } from './BusyButton'
+import { ProgressBar } from './ProgressBar'
 import { SystemUserPicker } from './SystemUserPicker'
 
 export interface BulkImportPanelProps {
@@ -149,9 +151,15 @@ export function BulkImportPanel({ entity, databaseName, systemUserId: systemUser
       </p>
 
       <div className="bulk-template-row">
-        <button type="button" onClick={handleTemplate} disabled={templateLoading}>
+        <BusyButton
+          type="button"
+          onClick={handleTemplate}
+          disabled={templateLoading}
+          busy={templateLoading}
+          progressLabel="Template progress"
+        >
           {templateLoading ? 'Building template...' : 'Export SQL template'}
-        </button>
+        </BusyButton>
         <span className="insert-hint">
           Download a ready-to-fill INSERT template for {entity}.
         </span>
@@ -162,7 +170,12 @@ export function BulkImportPanel({ entity, databaseName, systemUserId: systemUser
         <input id={fileFieldId} type="file" accept=".sql,text/plain" onChange={handleFile} />
       </div>
 
-      {previewing && <p className="insert-hint">Reading {fileName}...</p>}
+      {previewing && (
+        <div className="inline-progress" role="status">
+          <p className="insert-hint">Reading {fileName}...</p>
+          <ProgressBar label="Bulk import preview progress" />
+        </div>
+      )}
 
       {error !== '' && (
         <p className="error-message" role="alert">
@@ -216,9 +229,15 @@ export function BulkImportPanel({ entity, databaseName, systemUserId: systemUser
               : `Type "${databaseName}" exactly to enable Import.`}
           </p>
 
-          <button type="button" onClick={handleExecute} disabled={!canExecute}>
+          <BusyButton
+            type="button"
+            onClick={handleExecute}
+            disabled={!canExecute}
+            busy={executing}
+            progressLabel="Import progress"
+          >
             {executing ? 'Importing...' : 'Import'}
-          </button>
+          </BusyButton>
           {result !== null && (
             <p className="result-message">
               Imported {result.inserted} {result.inserted === 1 ? 'row' : 'rows'} with fresh

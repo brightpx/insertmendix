@@ -90,6 +90,9 @@ npm start
 - **Execute runs through a serial queue:** each request gets a job id, runs one
   at a time (each job in its own transaction with the sequence advance), and
   polls progress (`Queued`/`Inserting x / y rows`) until done or error.
+- Every long-running button across the app (Connect, Test Connection, Execute,
+  Import, Patch/Scan, Stage/Show/Run mxcli, Export SQL template) shows a progress
+  bar while busy - determinate where row counts are known, animated otherwise.
 - The **System user id** picker is a combobox that lazily searches the app's
   `System.User` table by user name or id (20 per page, **Load more** for the next
   page), autocorrects an exact name or id to `Name (id)`, and sends the chosen
