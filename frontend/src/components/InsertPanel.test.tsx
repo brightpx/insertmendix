@@ -148,7 +148,7 @@ describe('InsertPanel', () => {
     })
     fireEvent.click(screen.getByRole('button', { name: 'Execute' }))
 
-    expect(await screen.findByText('Inserting: 1 / 2 rows')).toBeInTheDocument()
+    expect(await screen.findByText(/Inserting: 1 \/ 2 rows/)).toBeInTheDocument()
     const progress = screen.getByRole('progressbar', { name: 'Insert progress' })
     expect(progress).toHaveAttribute('aria-valuenow', '1')
     expect(progress).toHaveAttribute('aria-valuemax', '2')

@@ -9,6 +9,7 @@ import {
   type SqlPatchRunResult,
 } from '../api/client'
 import { paginate } from '../pagination'
+import { rateText } from '../rate'
 import { BusyButton } from './BusyButton'
 import { Pager } from './Pager'
 import { ProgressBar } from './ProgressBar'
@@ -47,6 +48,7 @@ export function PatchSqlPanel({ databaseName }: PatchSqlPanelProps) {
   const [result, setResult] = useState<SqlPatchResult | null>(null)
   const [patching, setPatching] = useState(false)
   const [patchJob, setPatchJob] = useState<ProgressJobSnapshot<SqlPatchResult> | null>(null)
+  const [patchRate, setPatchRate] = useState('')
   const [error, setError] = useState('')
   const [confirmName, setConfirmName] = useState('')
   const [executing, setExecuting] = useState(false)
@@ -66,6 +68,8 @@ export function PatchSqlPanel({ databaseName }: PatchSqlPanelProps) {
     setConfirmName('')
     setPatching(true)
     setPatchJob(null)
+    setPatchRate('')
+    const startedAt = performance.now()
     try {
       const sql = await file.text()
       setSourceSql(sql)
@@ -73,6 +77,9 @@ export function PatchSqlPanel({ databaseName }: PatchSqlPanelProps) {
       for (;;) {
         const job = await getPatchSqlJob(started.jobId)
         setPatchJob(job)
+        setPatchRate(
+          rateText(job.processed, performance.now() - startedAt, 'statement', 'statements'),
+        )
         if (job.status === 'done') {
           if (job.result !== undefined) setResult(job.result)
           break
@@ -153,7 +160,7 @@ export function PatchSqlPanel({ databaseName }: PatchSqlPanelProps) {
           <p className="insert-hint">
             Patching {fileName}
             {patchJob !== null && patchJob.total > 0
-              ? ` (${patchJob.processed} / ${patchJob.total} statements)`
+              ? ` (${patchJob.processed} / ${patchJob.total} statements ${patchRate})`
               : '...'}
           </p>
           <ProgressBar

@@ -471,11 +471,16 @@ export function getBulkImportJob(jobId: string): Promise<InsertJobSnapshot> {
   return request<InsertJobSnapshot>(`/bulk/import/queue/${encodeURIComponent(jobId)}`)
 }
 
-/** Reads an uploaded .sql file's INSERTs for the entity; never writes. */
-export function previewBulkImport(entity: string, sql: string): Promise<BulkPreview> {
+/** Reads one page of an uploaded .sql file's INSERTs for the entity; never writes. */
+export function previewBulkImport(
+  entity: string,
+  sql: string,
+  offset = 0,
+  limit = 50,
+): Promise<BulkPreview> {
   return request<BulkPreview>('/bulk/preview', {
     method: 'POST',
-    body: JSON.stringify({ entity, sql }),
+    body: JSON.stringify({ entity, sql, offset, limit }),
   })
 }
 

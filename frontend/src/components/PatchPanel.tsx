@@ -8,6 +8,7 @@ import {
   type ProgressJobSnapshot,
 } from '../api/client'
 import { paginate } from '../pagination'
+import { rateText } from '../rate'
 import { BusyButton } from './BusyButton'
 import { Pager } from './Pager'
 
@@ -54,6 +55,7 @@ export function PatchPanel({ entity, databaseName }: PatchPanelProps) {
   const [confirmName, setConfirmName] = useState('')
   const [executing, setExecuting] = useState(false)
   const [patchJob, setPatchJob] = useState<ProgressJobSnapshot<PatchResult> | null>(null)
+  const [patchRate, setPatchRate] = useState('')
   const [page, setPage] = useState(1)
 
   const current = scan !== null && scan.entity === entity ? scan : null
@@ -88,12 +90,17 @@ export function PatchPanel({ entity, databaseName }: PatchPanelProps) {
   async function handleExecute() {
     setExecuting(true)
     setPatchJob(null)
+    setPatchRate('')
+    const startedAt = performance.now()
     try {
       const started = await queuePatchTable(entity, confirmName)
       let result: PatchResult | null = null
       for (;;) {
         const job = await getPatchTableJob(started.jobId)
         setPatchJob(job)
+        setPatchRate(
+          rateText(job.processed, performance.now() - startedAt, 'id', 'ids'),
+        )
         if (job.status === 'done') {
           result = job.result ?? { patched: 0 }
           break
@@ -218,7 +225,9 @@ export function PatchPanel({ entity, databaseName }: PatchPanelProps) {
           </BusyButton>
           {executing && patchJob !== null && (
             <p className="insert-hint" role="status">
-              {patchJob.status === 'queued' ? 'Queued' : `Patching: ${patchJob.processed} / ${patchJob.total} ids`}
+              {patchJob.status === 'queued'
+                ? 'Queued'
+                : `Patching: ${patchJob.processed} / ${patchJob.total} ids ${patchRate}`}
             </p>
           )}
         </>

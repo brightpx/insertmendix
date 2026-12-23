@@ -16,6 +16,7 @@ import {
   type StageResult,
 } from '../api/client'
 import { emptyConnection, toConnectionRequest, type ConnectionFormValue } from '../connectionForm'
+import { rateText } from '../rate'
 import type { AttributeMeta, RowDraft } from '../types'
 import { BusyButton } from './BusyButton'
 import { ConnectionFields } from './ConnectionFields'
@@ -138,6 +139,8 @@ export function InsertPanel({
   const [confirmName, setConfirmName] = useState('')
   const [executing, setExecuting] = useState(false)
   const [insertJob, setInsertJob] = useState<InsertJobSnapshot | null>(null)
+  // Rows/s measured when each poll arrived, not while rendering.
+  const [insertRate, setInsertRate] = useState('')
   const [insertResult, setInsertResult] = useState<InsertResult | null>(null)
   const [insertError, setInsertError] = useState('')
 
@@ -196,6 +199,8 @@ export function InsertPanel({
     setInsertError('')
     setInsertResult(null)
     setInsertJob(null)
+    setInsertRate('')
+    const startedAt = performance.now()
     try {
       const started = await queueInsertRows(
         entity,
@@ -206,6 +211,7 @@ export function InsertPanel({
       for (;;) {
         const job = await getInsertJob(started.jobId)
         setInsertJob(job)
+        setInsertRate(rateText(job.processedRows, performance.now() - startedAt))
         if (job.status === 'done') {
           setInsertResult({ inserted: job.inserted ?? 0, ids: job.ids ?? [] })
           break
@@ -422,8 +428,10 @@ export function InsertPanel({
           {insertJob !== null && insertJob.status !== 'done' && (
             <div className="insert-queue-status" role="status">
               <p className="result-message">
-                {insertJob.status === 'queued' ? 'Queued' : 'Inserting'}:{' '}
-                {insertJob.processedRows} / {insertJob.totalRows} rows
+                {insertJob.status === 'queued'
+                  ? 'Queued'
+                  : `Inserting: ${insertJob.processedRows} / ${insertJob.totalRows} rows`}{' '}
+                {insertJob.status !== 'queued' && insertRate}
               </p>
             </div>
           )}

@@ -39,6 +39,11 @@ function readEntityAndSql(body: unknown): Checked<{ entity: string; sql: string 
   return { ok: true, value: { entity, sql } };
 }
 
+/** One optional non-negative integer query/page field, or undefined. */
+function readCount(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 0 ? value : undefined;
+}
+
 /** Maps a failure to its response: request problems keep their status. */
 function respondError(res: Response, error: unknown, fallback: string): void {
   if (error instanceof InsertRequestError) {
@@ -86,8 +91,14 @@ export function createBulkRouter({ sessions, queue = new InsertQueue() }: BulkRo
       res.status(400).json({ error: parsed.error });
       return;
     }
+    const { offset, limit } = req.body as Record<string, unknown>;
     try {
-      res.json(await previewBulkImport(db, parsed.value.entity, parsed.value.sql));
+      res.json(
+        await previewBulkImport(db, parsed.value.entity, parsed.value.sql, {
+          offset: readCount(offset),
+          limit: readCount(limit) === 0 ? undefined : readCount(limit),
+        }),
+      );
     } catch (error) {
       respondError(res, error, 'Could not read from the database');
     }

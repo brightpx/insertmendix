@@ -98,6 +98,21 @@ describe('bulk preview values', () => {
     expect(preview.sampleRows[49]).toEqual({ Name: 'r49' });
   });
 
+  it('pages the preview rows with offset and limit', async () => {
+    const values = Array.from({ length: 30 }, (_, index) => `('r${index}')`).join(', ');
+    const sql = `INSERT INTO [customer] ([name]) VALUES ${values};`;
+
+    const second = await previewBulkImport(customerFake(), 'MyModule.Customer', sql, {
+      offset: 25,
+      limit: 10,
+    });
+
+    expect(second.rowCount).toBe(30);
+    expect(second.sampleRows).toHaveLength(5);
+    expect(second.sampleRows[0]).toEqual({ Name: 'r25' });
+    expect(second.sampleRows[4]).toEqual({ Name: 'r29' });
+  });
+
   it('treats empty cells as NULL and evaluates expressions against the database', async () => {
     const db = fakeMendixDb(
       new Map<SqlPattern, unknown[]>([

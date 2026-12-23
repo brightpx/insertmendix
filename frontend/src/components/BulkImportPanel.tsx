@@ -8,9 +8,14 @@ import {
   type BulkPreview,
   type InsertJobSnapshot,
 } from '../api/client'
+import { rateText } from '../rate'
 import { BusyButton } from './BusyButton'
+import { Pager } from './Pager'
 import { ProgressBar } from './ProgressBar'
 import { SystemUserPicker } from './SystemUserPicker'
+
+/** Preview-table rows per page; the whole file is re-parsed per page request. */
+const PREVIEW_PAGE_SIZE = 25
 
 export interface BulkImportPanelProps {
   /** The entity selected in the dropdown: the table its INSERTs go into. */
@@ -76,6 +81,7 @@ export function BulkImportPanel({ entity, databaseName, systemUserId: systemUser
   const [sourceSql, setSourceSql] = useState('')
   const [preview, setPreview] = useState<BulkPreview | null>(null)
   const [previewing, setPreviewing] = useState(false)
+  const [previewPage, setPreviewPage] = useState(1)
   const [templateLoading, setTemplateLoading] = useState(false)
   const [error, setError] = useState('')
   const [systemUserIdEdit, setSystemUserIdEdit] = useState<string | null>(null)
@@ -83,7 +89,21 @@ export function BulkImportPanel({ entity, databaseName, systemUserId: systemUser
   const [confirmName, setConfirmName] = useState('')
   const [executing, setExecuting] = useState(false)
   const [importJob, setImportJob] = useState<InsertJobSnapshot | null>(null)
+  const [importRate, setImportRate] = useState('')
   const [result, setResult] = useState<BulkImportResult | null>(null)
+
+  /** Loads one page of the parsed file into the preview table. */
+  async function loadPreview(sql: string, page: number) {
+    const offset = (page - 1) * PREVIEW_PAGE_SIZE
+    setPreviewing(true)
+    try {
+      setPreview(await previewBulkImport(entity, sql, offset, PREVIEW_PAGE_SIZE))
+    } catch (previewError) {
+      setError(errorMessage(previewError))
+    } finally {
+      setPreviewing(false)
+    }
+  }
 
   async function handleTemplate() {
     setTemplateLoading(true)
@@ -110,18 +130,21 @@ export function BulkImportPanel({ entity, databaseName, systemUserId: systemUser
     setError('')
     setPreview(null)
     setResult(null)
+    setPreviewPage(1)
     // A confirmation belongs to one file: a new upload starts unconfirmed.
     setConfirmName('')
-    setPreviewing(true)
     try {
       const sql = await file.text()
       setSourceSql(sql)
-      setPreview(await previewBulkImport(entity, sql))
+      await loadPreview(sql, 1)
     } catch (previewError) {
       setError(errorMessage(previewError))
-    } finally {
-      setPreviewing(false)
     }
+  }
+
+  function handlePreviewPage(page: number) {
+    setPreviewPage(page)
+    void loadPreview(sourceSql, page)
   }
 
   const canExecute =
@@ -137,6 +160,8 @@ export function BulkImportPanel({ entity, databaseName, systemUserId: systemUser
     setError('')
     setResult(null)
     setImportJob(null)
+    setImportRate('')
+    const startedAt = performance.now()
     try {
       const started = await queueBulkImport(
         entity,
@@ -147,6 +172,7 @@ export function BulkImportPanel({ entity, databaseName, systemUserId: systemUser
       for (;;) {
         const job = await getBulkImportJob(started.jobId)
         setImportJob(job)
+        setImportRate(rateText(job.processedRows, performance.now() - startedAt))
         if (job.status === 'done') {
           setResult({ inserted: job.inserted ?? 0 })
           break
@@ -224,12 +250,14 @@ export function BulkImportPanel({ entity, databaseName, systemUserId: systemUser
             </p>
           )}
           <SampleRows preview={preview} />
-          {preview.rowCount > preview.sampleRows.length && (
-            <p className="insert-hint">
-              Showing the first {preview.sampleRows.length} of {preview.rowCount} rows; Import
-              inserts all {preview.rowCount} rows.
-            </p>
-          )}
+          <Pager
+            page={previewPage}
+            pageSize={PREVIEW_PAGE_SIZE}
+            total={preview.rowCount}
+            onPageChange={handlePreviewPage}
+            itemLabel="Rows"
+            label="Preview rows pages"
+          />
 
           <p className="warning-message">
             Stop the Mendix app before importing: the runtime allocates ids from the same object
@@ -279,7 +307,7 @@ export function BulkImportPanel({ entity, databaseName, systemUserId: systemUser
                 {importJob.status === 'queued'
                   ? 'Queued'
                   : importJob.totalRows > 0
-                    ? `Importing: ${importJob.processedRows} / ${importJob.totalRows} rows`
+                    ? `Importing: ${importJob.processedRows} / ${importJob.totalRows} rows ${importRate}`
                     : 'Reading rows...'}
               </p>
             </div>

@@ -47,8 +47,8 @@ export interface BulkPreview {
   sampleRows: RowValues[];
 }
 
-/** Rows returned in the preview table; Import still inserts every row. */
-const PREVIEW_SAMPLE_ROWS = 50;
+/** Rows returned in one preview page; Import still inserts every row. */
+export const PREVIEW_SAMPLE_ROWS = 50;
 
 /** What was planned: the rows to insert plus the preview they came from. */
 interface BulkPlan {
@@ -328,9 +328,17 @@ async function planBulkImport(db: MendixDb, entity: string, sql: string): Promis
       mappedColumns,
       ignoredColumns,
       skippedStatements,
-      sampleRows: rows.slice(0, PREVIEW_SAMPLE_ROWS),
+      sampleRows: rows,
     },
   };
+}
+
+/** One page of the preview table; the whole file is still parsed for it. */
+export interface BulkPreviewOptions {
+  /** 0-based row index the page starts at. */
+  offset?: number;
+  /** Rows per page (default {@link PREVIEW_SAMPLE_ROWS}). */
+  limit?: number;
 }
 
 /** Reads the file's INSERTs for the selected entity; never writes. */
@@ -338,8 +346,12 @@ export async function previewBulkImport(
   db: MendixDb,
   entity: string,
   sql: string,
+  options: BulkPreviewOptions = {},
 ): Promise<BulkPreview> {
-  return (await planBulkImport(db, entity, sql)).preview;
+  const { preview } = await planBulkImport(db, entity, sql);
+  const offset = Math.max(0, Math.trunc(options.offset ?? 0));
+  const limit = Math.min(Math.max(1, Math.trunc(options.limit ?? PREVIEW_SAMPLE_ROWS)), 1000);
+  return { ...preview, sampleRows: preview.sampleRows.slice(offset, offset + limit) };
 }
 
 /** A downloadable `.sql` template for the selected entity's table. */
