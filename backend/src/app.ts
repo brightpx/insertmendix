@@ -94,7 +94,15 @@ export function createApp(options: AppOptions = {}): express.Express {
     const indexPath = path.join(staticDir, 'index.html');
     // Frontend and API share one port: built assets first, then the SPA shell
     // for every other GET path. API paths never fall back to HTML.
-    app.use(express.static(staticDir));
+    app.use(
+      express.static(staticDir, {
+        setHeaders: (res, filePath) => {
+          if (path.basename(filePath) === 'index.html') {
+            res.setHeader('Cache-Control', 'no-cache');
+          }
+        },
+      }),
+    );
     app.use((req, res, next) => {
       if (req.method !== 'GET' || req.path === '/api' || req.path.startsWith('/api/')) {
         next();
@@ -104,6 +112,9 @@ export function createApp(options: AppOptions = {}): express.Express {
         res.status(503).type('text/plain').send('Frontend build not found. Run: npm run build');
         return;
       }
+      // The hashed assets can cache forever, but the shell must revalidate so
+      // a reload always picks up the latest build (and its new asset hashes).
+      res.setHeader('Cache-Control', 'no-cache');
       res.sendFile(indexPath);
     });
   }

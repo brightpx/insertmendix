@@ -22,6 +22,7 @@ describe('health', () => {
       expect(root.status).toBe(200);
       expect(root.text).toContain('insertmendix shell');
       expect(root.headers['content-type']).toMatch(/text\/html/);
+      expect(root.headers['cache-control']).toBe('no-cache');
 
       const spaPath = await request(app).get('/some/client/route');
       expect(spaPath.status).toBe(200);
