@@ -69,9 +69,14 @@ npm run dev
 
 ### Direct insert
 
-- The **Direct** tab shows the SQL that would run, a **system user id** field for
+- The **Direct** tab shows the SQL that would run, a **System user id** picker for
   `owner`/`changed_by` columns, and **Execute**, which stays disabled until the
   connected database's name is typed exactly.
+- The **System user id** picker is a combobox that lazily searches the app's
+  `System.User` table by user name or id (20 per page, **Load more** for the next
+  page), autocorrects an exact name or id to `Name (id)`, and sends the chosen
+  Mendix user id. A numeric id can still be typed directly. The same picker is used
+  by Bulk import.
 - The preview is advisory: the ids are recomputed from a fresh sequence read
   inside the transaction that writes them.
 - The rows, their ids and the `object_sequence` advance are written in one

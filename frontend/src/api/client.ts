@@ -108,6 +108,33 @@ export function getEntity(entityName: string): Promise<EntityDetail> {
   return request<EntityDetail>(`/entities/${encodeURIComponent(entityName)}`)
 }
 
+/** One System.User as the picker lists it. */
+export interface SystemUserSummary {
+  /** The Mendix object id as a decimal string (64-bit values survive JSON as text). */
+  id: string
+  name: string
+}
+
+/** One lazy page of System users. */
+export interface SystemUserPage {
+  users: SystemUserSummary[]
+  hasMore: boolean
+}
+
+/** Searches the app's System users by name or id, one page at a time. */
+export function searchSystemUsers(
+  search: string,
+  limit = 20,
+  offset = 0,
+): Promise<SystemUserPage> {
+  const params = new URLSearchParams({
+    search,
+    limit: String(limit),
+    offset: String(offset),
+  })
+  return request<SystemUserPage>(`/system-users?${params.toString()}`)
+}
+
 /** One row's values: attribute name -> text value (the rows editor drops its keys). */
 export type RowValues = Record<string, string>
 

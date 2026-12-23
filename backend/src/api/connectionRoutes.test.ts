@@ -181,6 +181,39 @@ describe('connection and catalog API', () => {
     expect(res.status).toBe(409);
   });
 
+  it('lists System users lazily with search, limit and offset', async () => {
+    const db = fakeMendixDb(
+      new Map([
+        [
+          /FROM mendixsystem\$entity\b/,
+          [{ entity_name: 'System.User', table_name: 'system$user', superentity_id: null }],
+        ],
+        [
+          /FROM "system\$user"/,
+          [
+            { id: '18295873486195941', name: 'MxAdmin' },
+            { id: '18295873486196000', name: 'demo' },
+          ],
+        ],
+      ]),
+    );
+    const app = createApp({ connect: async () => db });
+    await request(app).post('/api/connect').set(header).send(connection);
+
+    const res = await request(app)
+      .get('/api/system-users?search=admin&limit=1&offset=0')
+      .set(header);
+
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({
+      users: [{ id: '18295873486195941', name: 'MxAdmin' }],
+      hasMore: true,
+    });
+    const userQuery = db.queries.find((query) => query.sql.includes('FROM "system$user"'));
+    expect(userQuery?.params).toEqual(['%admin%']);
+    expect(userQuery?.sql).toContain('LIMIT 2 OFFSET 0');
+  });
+
   it('closes the previous database when a session reconnects', async () => {
     const first = catalogFake();
     const second = catalogFake();

@@ -1,5 +1,5 @@
 import type { MendixDb } from '../db/MendixDb';
-import { placeholder } from '../sql/dialect';
+import { placeholder, quoteIdent } from '../sql/dialect';
 
 /** One entity as listed from `mendixsystem$entity`. */
 export interface EntitySummary {
@@ -201,4 +201,92 @@ WHERE e.entity_name = ${param}`,
     shortId: toBigInt(identifier.short_id, 'short_id'),
     objectSequence: toBigInt(identifier.object_sequence, 'object_sequence'),
   };
+}
+
+/** One user of the Mendix app, as the system-user picker lists them. */
+export interface SystemUserSummary {
+  /** The Mendix object id, a decimal string (64-bit values do not fit JSON numbers). */
+  id: string;
+  name: string;
+}
+
+/** One page of System.User rows plus whether more exist after it. */
+export interface SystemUserPage {
+  users: SystemUserSummary[];
+  hasMore: boolean;
+}
+
+const USER_PAGE_DEFAULT = 20;
+const USER_PAGE_MAX = 50;
+
+/** Escapes LIKE wildcards so a search for "_" or "%" matches those characters. */
+function likePattern(search: string): string {
+  return `%${search.toLowerCase().replace(/[\\%_]/g, (char) => `\\${char}`)}%`;
+}
+
+/**
+ * Searches the connected Mendix app's `System.User` table lazily: one page
+ * matched by user name or id. The table name comes from the entity metadata;
+ * the search pattern travels as a parameter and the page bounds are clamped
+ * integers, so no user input is spliced into SQL.
+ */
+export async function listSystemUsers(
+  db: MendixDb,
+  options: { search?: string; limit?: number; offset?: number } = {},
+): Promise<SystemUserPage> {
+  const entityRows = await db.query<{ table_name: string }>(
+    `SELECT table_name FROM mendixsystem$entity WHERE entity_name = ${placeholder(db.dialect, 1)}`,
+    ['System.User'],
+  );
+  const table = entityRows[0]?.table_name;
+  if (table === undefined) {
+    return { users: [], hasMore: false };
+  }
+
+  const search = (options.search ?? '').trim();
+  const requestedLimit = options.limit ?? USER_PAGE_DEFAULT;
+  const limit = Number.isFinite(requestedLimit)
+    ? Math.min(Math.max(Math.trunc(requestedLimit), 1), USER_PAGE_MAX)
+    : USER_PAGE_DEFAULT;
+  const requestedOffset = options.offset ?? 0;
+  const offset = Number.isFinite(requestedOffset) ? Math.max(Math.trunc(requestedOffset), 0) : 0;
+
+  const tableSql = quoteIdent(db.dialect, table);
+  const idSql = quoteIdent(db.dialect, 'id');
+  const nameSql = quoteIdent(db.dialect, 'name');
+  const wanted = limit + 1;
+  const pattern = likePattern(search);
+
+  interface UserRow {
+    id: unknown;
+    name: unknown;
+  }
+  let rows: UserRow[];
+  if (db.dialect === 'sqlserver') {
+    const p = placeholder('sqlserver', 1);
+    rows = await db.query<UserRow>(
+      `SELECT ${idSql} AS id, ${nameSql} AS name
+FROM ${tableSql}
+WHERE LOWER(${nameSql}) LIKE ${p} ESCAPE '\\' OR CAST(${idSql} AS VARCHAR(30)) LIKE ${p} ESCAPE '\\'
+ORDER BY ${nameSql}, ${idSql}
+OFFSET ${offset} ROWS FETCH NEXT ${wanted} ROWS ONLY`,
+      [pattern],
+    );
+  } else {
+    const p = placeholder('postgres', 1);
+    rows = await db.query<UserRow>(
+      `SELECT ${idSql} AS id, ${nameSql} AS name
+FROM ${tableSql}
+WHERE LOWER(${nameSql}) LIKE ${p} ESCAPE '\\' OR CAST(${idSql} AS TEXT) LIKE ${p} ESCAPE '\\'
+ORDER BY ${nameSql}, ${idSql}
+LIMIT ${wanted} OFFSET ${offset}`,
+      [pattern],
+    );
+  }
+
+  const users = rows.slice(0, limit).map((row) => ({
+    id: toBigInt(row.id, 'id').toString(),
+    name: row.name === null || row.name === undefined ? '' : String(row.name),
+  }));
+  return { users, hasMore: rows.length > limit };
 }

@@ -14,6 +14,7 @@ import {
 import { emptyConnection, toConnectionRequest, type ConnectionFormValue } from '../connectionForm'
 import type { AttributeMeta, RowDraft } from '../types'
 import { ConnectionFields } from './ConnectionFields'
+import { SystemUserPicker } from './SystemUserPicker'
 
 /** How long the rows must be quiet before the advisory preview is requested. */
 const PREVIEW_DELAY_MS = 150
@@ -310,15 +311,11 @@ export function InsertPanel({
             sequence, so inserting while it runs risks id collisions.
           </p>
 
-          <div className="form-field">
-            <label htmlFor={userIdFieldId}>System user id</label>
-            <input
-              id={userIdFieldId}
-              value={systemUserId}
-              placeholder="The Mendix user id for owner and changed_by columns"
-              onChange={(event) => setSystemUserIdEdit(event.target.value)}
-            />
-          </div>
+          <SystemUserPicker
+            id={userIdFieldId}
+            value={systemUserId}
+            onChange={(id) => setSystemUserIdEdit(id)}
+          />
 
           <h3>SQL preview</h3>
           {currentPreview === null ? (

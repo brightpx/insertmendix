@@ -1,6 +1,6 @@
 import express, { type Request, type Response, type Router } from 'express';
 import type { ConnectionConfig, MendixDb } from '../db/MendixDb';
-import { entityDetail, listEntities } from '../metadata/metadata';
+import { entityDetail, listEntities, listSystemUsers } from '../metadata/metadata';
 import type { SessionStore } from './sessionStore';
 
 /**
@@ -167,6 +167,30 @@ export function createConnectionRouter({ connect, sessions }: ConnectionRouterOp
         await db.close().catch(() => undefined);
       }
       res.status(502).json({ error: 'Could not connect to the database' });
+    }
+  });
+
+  /**
+   * Lazy System.User lookup for the user picker: `?search=&limit=&offset=`.
+   * Invalid numbers fall back to defaults; listSystemUsers clamps the page.
+   */
+  router.get('/system-users', async (req, res) => {
+    const db = connectedDb(req, res, sessions);
+    if (db === undefined) {
+      return;
+    }
+    const search = typeof req.query.search === 'string' ? req.query.search : '';
+    const readNumber = (value: unknown, fallback: number): number => {
+      if (typeof value !== 'string' || value.trim() === '') return fallback;
+      const parsed = Number(value);
+      return Number.isInteger(parsed) ? parsed : fallback;
+    };
+    const limit = readNumber(req.query.limit, 20);
+    const offset = readNumber(req.query.offset, 0);
+    try {
+      res.json(await listSystemUsers(db, { search, limit, offset }));
+    } catch {
+      res.status(502).json({ error: 'Could not read from the database' });
     }
   });
 

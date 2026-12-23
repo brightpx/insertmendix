@@ -5,6 +5,7 @@ import {
   type BulkImportResult,
   type BulkPreview,
 } from '../api/client'
+import { SystemUserPicker } from './SystemUserPicker'
 
 export interface BulkImportPanelProps {
   /** The entity selected in the dropdown: the table its INSERTs go into. */
@@ -166,15 +167,11 @@ export function BulkImportPanel({ entity, databaseName, systemUserId: systemUser
             in one transaction and rolled back on any failure.
           </p>
 
-          <div className="form-field">
-            <label htmlFor={userIdFieldId}>System user id</label>
-            <input
-              id={userIdFieldId}
-              value={systemUserId}
-              placeholder="The Mendix user id for owner and changed_by columns"
-              onChange={(event) => setSystemUserIdEdit(event.target.value)}
-            />
-          </div>
+          <SystemUserPicker
+            id={userIdFieldId}
+            value={systemUserId}
+            onChange={(id) => setSystemUserIdEdit(id)}
+          />
 
           <div className="form-field">
             <label htmlFor={confirmFieldId}>Confirm database name</label>

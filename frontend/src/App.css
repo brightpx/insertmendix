@@ -532,3 +532,76 @@ input::placeholder {
   display: inline-block;
   margin: 8px 0 16px;
 }
+
+.system-user-picker {
+  position: relative;
+}
+
+.system-user-input {
+  position: relative;
+}
+
+.system-user-dropdown {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  z-index: 20;
+  list-style: none;
+  margin: 0;
+  padding: 4px;
+  max-height: 240px;
+  overflow-y: auto;
+  background: var(--panel-bg);
+  border: 1px solid var(--accent-border);
+  border-radius: 8px;
+  box-shadow: var(--shadow);
+}
+
+.system-user-option {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.system-user-option:hover,
+.system-user-option[aria-selected='true'] {
+  background: var(--accent-bg);
+}
+
+.system-user-name {
+  color: var(--text-h);
+  font-size: 13px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.system-user-id {
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+
+.system-user-status {
+  padding: 6px 8px;
+  font-size: 12px;
+  color: var(--text);
+}
+
+.system-user-error {
+  color: #fda4af;
+}
+
+.system-user-more {
+  padding: 6px 8px 2px;
+}
+
+.system-user-more button {
+  width: 100%;
+  font-size: 12px;
+  padding: 4px 8px;
+}
