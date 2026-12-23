@@ -174,6 +174,17 @@ export function createConnectionRouter({ connect, sessions }: ConnectionRouterOp
    * Lazy System.User lookup for the user picker: `?search=&limit=&offset=`.
    * Invalid numbers fall back to defaults; listSystemUsers clamps the page.
    */
+  /**
+   * Whether this browser session still has an open database on the server.
+   * A backend restart empties the in-memory session store, so the UI polls
+   * this to drop its stale "Connected" state.
+   */
+  router.get('/session', (req, res) => {
+    const id = sessionId(req);
+    const db = id === undefined ? undefined : sessions.get(id);
+    res.json({ connected: db !== undefined });
+  });
+
   router.get('/system-users', async (req, res) => {
     const db = connectedDb(req, res, sessions);
     if (db === undefined) {

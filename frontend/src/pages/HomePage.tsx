@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import {
   getEntity,
+  getSessionStatus,
+  onSessionLost,
   type AssociationMeta,
   type ConnectionRequest,
   type EntitySummary,
@@ -120,6 +122,19 @@ export function HomePage() {
     }
   }, [selectedEntity])
 
+  /** Drops the connected UI when the backend no longer holds this session. */
+  function handleDisconnected() {
+    setDatabaseName('')
+    setActiveConnectionName('')
+    setEntities([])
+    setSelectedEntity('')
+    setAttributes([])
+    setAssociations([])
+    setRows([])
+    setSystemUserId('')
+    setDetailError('')
+  }
+
   function handleConnected(connection: ConnectionRequest, name?: string) {
     // A new connection means a new session: drop everything from the old one,
     // and hide the form behind the compact connected state.
@@ -134,6 +149,36 @@ export function HomePage() {
     setSystemUserId('')
     setDetailError('')
   }
+
+  // ANY API call that comes back "Not connected" means the backend session is
+  // gone (for example after a backend restart): clear the stale Connected UI.
+  useEffect(() => onSessionLost(() => handleDisconnected()), [])
+
+  // Poll the session status (and check when the window regains focus) so a
+  // dropped connection updates the sidebar even before the next action.
+  useEffect(() => {
+    if (databaseName === '') return
+    let cancelled = false
+    const checkSession = () => {
+      getSessionStatus()
+        .then((status) => {
+          if (!cancelled && !status.connected) handleDisconnected()
+        })
+        .catch(() => {
+          // Backend temporarily unreachable: the next check settles it.
+        })
+    }
+    void checkSession()
+    const timer = window.setInterval(checkSession, 3000)
+    window.addEventListener('focus', checkSession)
+    return () => {
+      cancelled = true
+      window.clearInterval(timer)
+      window.removeEventListener('focus', checkSession)
+    }
+    // handleDisconnected only touches stable state setters.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [databaseName])
 
   function handleEntitySelected(entityName: string) {
     setSelectedEntity(entityName)

@@ -40,6 +40,26 @@ function currentSessionId(): string {
   return sessionId
 }
 
+/** Listeners told when the backend reports this session is no longer connected. */
+const sessionLostListeners = new Set<() => void>()
+
+/**
+ * Subscribes to "Not connected" reports from the backend (for example after a
+ * backend restart emptied its in-memory sessions). Returns an unsubscribe.
+ */
+export function onSessionLost(listener: () => void): () => void {
+  sessionLostListeners.add(listener)
+  return () => {
+    sessionLostListeners.delete(listener)
+  }
+}
+
+function notifySessionLost(): void {
+  // The old session id is dead; the next connect starts a fresh one.
+  sessionId = undefined
+  for (const listener of sessionLostListeners) listener()
+}
+
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const response = await fetch(`${API_BASE}${path}`, {
     ...init,
@@ -55,6 +75,9 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
       typeof body === 'object' && body !== null && 'error' in body && typeof body.error === 'string'
         ? body.error
         : `Request failed with status ${response.status}`
+    if (response.status === 409 && message === 'Not connected') {
+      notifySessionLost()
+    }
     throw new Error(message)
   }
   return body as T
@@ -75,6 +98,11 @@ export function testConnection(connection: ConnectionRequest): Promise<{ ok: tru
     method: 'POST',
     body: JSON.stringify(connection),
   })
+}
+
+/** Whether the backend still holds an open database for this session. */
+export function getSessionStatus(): Promise<{ connected: boolean }> {
+  return request<{ connected: boolean }>('/session')
 }
 
 /** Lists the entities of the database this session is connected to. */

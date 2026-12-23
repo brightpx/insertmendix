@@ -181,6 +181,21 @@ describe('connection and catalog API', () => {
     expect(res.status).toBe(409);
   });
 
+  it('reports whether the session still has an open database', async () => {
+    const app = createApp({ connect: async () => catalogFake() });
+
+    const before = await request(app).get('/api/session').set(header);
+    expect(before.status).toBe(200);
+    expect(before.body).toEqual({ connected: false });
+
+    await request(app).post('/api/connect').set(header).send(connection);
+    const after = await request(app).get('/api/session').set(header);
+    expect(after.body).toEqual({ connected: true });
+
+    const otherSession = await request(app).get('/api/session').set('x-session-id', 'session-2');
+    expect(otherSession.body).toEqual({ connected: false });
+  });
+
   it('lists System users lazily with search, limit and offset', async () => {
     const db = fakeMendixDb(
       new Map([

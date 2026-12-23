@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { HomePage } from './HomePage'
 
@@ -20,6 +20,9 @@ function mockFetch(routes: Record<string, (body?: unknown) => unknown>) {
         const body = init?.body === undefined ? undefined : JSON.parse(String(init.body))
         return jsonResponse(handler(body))
       }
+    }
+    if (path.includes('/api/session')) {
+      return jsonResponse({ connected: true })
     }
     return jsonResponse({ error: `unexpected request: ${path}` }, 500)
   })
@@ -260,6 +263,28 @@ describe('HomePage', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /MyModule\.Order/ }))
     expect(await screen.findByRole('columnheader', { name: 'Total' })).toBeInTheDocument()
+  })
+
+  it('clears the Connected badge when the backend session is lost', async () => {
+    let alive = true
+    mockFetch({
+      '/api/connect': () => ({ ok: true, entities: [customer] }),
+      '/api/entities/MyModule.Customer': () => customerDetail,
+      '/api/session': () => ({ connected: alive }),
+    })
+    render(<HomePage />)
+    openConnectionForm()
+    fillConnectionForm()
+    fireEvent.click(screen.getByRole('button', { name: 'Connect' }))
+    await screen.findByRole('columnheader', { name: 'Name' })
+    expect(screen.getByText('Connected')).toBeInTheDocument()
+
+    alive = false
+    fireEvent(window, new Event('focus'))
+
+    await waitFor(() => expect(screen.queryByText('Connected')).not.toBeInTheDocument())
+    expect(screen.getByRole('button', { name: 'Connect now' })).toBeInTheDocument()
+    expect(screen.getByText('Connect to a database to list its tables.')).toBeInTheDocument()
   })
 
   it('closes the connection popup with Cancel, the close button, backdrop and Escape', () => {
