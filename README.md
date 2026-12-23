@@ -164,6 +164,7 @@ database.
 |---|---|
 | `npm run dev` | Backend (tsx watch) and frontend (Vite) together |
 | `npm test` | Tests in every workspace |
+| `npm run e2e -w frontend` | Playwright end-to-end tests (needs `.env`, see below) |
 | `npm run build` | Type-check/build every workspace |
 
 Per workspace: `npm run dev -w backend`, `npm test -w backend`, `npm run build -w frontend`, ...
@@ -177,6 +178,26 @@ Per workspace: `npm run dev -w backend`, `npm test -w backend`, `npm run build -
   `database`, `authentication`, `username`, `password`) and skip cleanly when it is
   absent. They are read-only against the Mendix test database, except the staging
   test, which creates and replaces its own staging table.
+
+### End-to-end tests (Playwright)
+
+The browser specs in `frontend/e2e/` drive the real UI against the real backend and
+the SQL Server test database from `.env`. Install Chromium once with
+`npx playwright install chromium`, then:
+
+```powershell
+npm run e2e -w frontend
+```
+
+- `frontend/playwright.config.ts` starts both dev servers itself (backend on 4000,
+  frontend on 5173) and loads the root `.env`; credentials are never printed or
+  written to a file.
+- If port 5173 is already taken by another app, set `E2E_FRONTEND_PORT` instead of
+  stopping it: `$env:E2E_FRONTEND_PORT = 5273; npm run e2e -w frontend`.
+- The default run only reads the Mendix database (Execute is asserted on, never
+  clicked); staging writes go to `insertmendix_staging` (override with
+  `E2E_STAGING_DATABASE`). The one write spec is opt-in and deletes its row again
+  through the API: `$env:E2E_ALLOW_WRITE = '1'; npm run e2e -w frontend`.
 
 ## Project layout
 
