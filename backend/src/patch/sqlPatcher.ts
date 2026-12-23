@@ -275,6 +275,20 @@ export interface ParsedInsert {
   rows: ValueToken[][];
 }
 
+/** One value expression of a row: its tokens and the exact source span they cover. */
+export interface ValueCell {
+  tokens: Token[];
+  start: number;
+  end: number;
+}
+
+/** One parsed INSERT whose values may be arbitrary expressions, not just literals. */
+export interface ParsedInsertExpressions {
+  table: string;
+  columns: ColumnRef[];
+  rows: ValueCell[][];
+}
+
 const VALUE_KEYWORDS = new Set(['NULL', 'TRUE', 'FALSE']);
 
 function wordIs(token: Token | undefined, word: string): boolean {
@@ -285,12 +299,31 @@ function punctIs(token: Token | undefined, punct: string): boolean {
   return token !== undefined && token.kind === 'punct' && token.value === punct;
 }
 
+/** The single literal token a cell holds, or undefined when it is an expression. */
+function simpleValueToken(cell: ValueCell | undefined): ValueToken | undefined {
+  if (cell === undefined || cell.tokens.length !== 1) return undefined;
+  const token = cell.tokens[0]!;
+  if (token.kind === 'string' || token.kind === 'number' || token.kind === 'opaque') {
+    return token as ValueToken;
+  }
+  if (token.kind === 'word' && VALUE_KEYWORDS.has(String(token.value).toUpperCase())) {
+    return token as ValueToken;
+  }
+  return undefined;
+}
+
+/** The single numeric literal a cell holds, or undefined when it is anything else. */
+function simpleNumberToken(cell: ValueCell | undefined): Token | undefined {
+  const token = simpleValueToken(cell);
+  return token !== undefined && token.kind === 'number' ? token : undefined;
+}
+
 /**
- * Parses one statement as a plain INSERT with a column list and literal
- * values, or returns null when it is anything else (an UPDATE, a function
- * call in the values, a comment inside, ...). Null means "pass through".
+ * Parses one INSERT with a column list and a VALUES list of arbitrary
+ * expressions, tracking parentheses so a function call's commas do not split
+ * a value. Returns null when the statement is anything else.
  */
-export function parseInsert(tokens: Token[]): ParsedInsert | null {
+export function parseInsertExpressions(tokens: Token[]): ParsedInsertExpressions | null {
   let index = 0;
   const peek = (): Token | undefined => tokens[index];
 
@@ -334,37 +367,49 @@ export function parseInsert(tokens: Token[]): ParsedInsert | null {
   if (columns.length === 0 || !wordIs(peek(), 'VALUES')) return null;
   index += 1;
 
-  const rows: ValueToken[][] = [];
-  for (;;) {
-    if (!punctIs(peek(), '(')) return null;
-    index += 1;
-    const row: ValueToken[] = [];
+  /** Reads one cell up to a top-level comma or the row's closing paren. */
+  function readCell(): { cell: ValueCell; terminator: ',' | ')' } | null {
+    const cellTokens: Token[] = [];
+    let depth = 0;
+    let start: number | undefined;
+    let end: number | undefined;
     for (;;) {
       const token = peek();
       if (token === undefined) return null;
-      if (token.kind === 'string' || token.kind === 'number' || token.kind === 'opaque') {
-        // Token is one interface, not a union: the kind check above cannot
-        // narrow the object type itself.
-        row.push(token as ValueToken);
+      if (punctIs(token, '(')) {
+        depth += 1;
+      } else if (punctIs(token, ')')) {
+        if (depth === 0) {
+          if (cellTokens.length === 0 || start === undefined || end === undefined) return null;
+          return { cell: { tokens: cellTokens, start, end }, terminator: ')' };
+        }
+        depth -= 1;
+      } else if (punctIs(token, ',') && depth === 0) {
+        if (cellTokens.length === 0 || start === undefined || end === undefined) return null;
         index += 1;
-      } else if (
-        token.kind === 'word' &&
-        VALUE_KEYWORDS.has(String(token.value).toUpperCase())
-      ) {
-        row.push(token as ValueToken);
-        index += 1;
-      } else {
-        return null;
+        return { cell: { tokens: cellTokens, start, end }, terminator: ',' };
       }
-      if (punctIs(peek(), ',')) {
-        index += 1;
-        continue;
-      }
-      if (punctIs(peek(), ')')) {
-        index += 1;
-        break;
-      }
-      return null;
+      if (start === undefined) start = token.start;
+      end = token.end;
+      cellTokens.push(token);
+      index += 1;
+    }
+  }
+
+  const rows: ValueCell[][] = [];
+  for (;;) {
+    if (!punctIs(peek(), '(')) return null;
+    index += 1;
+    const row: ValueCell[] = [];
+    for (;;) {
+      const read = readCell();
+      if (read === null) return null;
+      row.push(read.cell);
+      if (read.terminator === ',') continue;
+      // `)` at depth 0 closes the row; readCell leaves it unconsumed.
+      if (!punctIs(peek(), ')')) return null;
+      index += 1;
+      break;
     }
     if (row.length !== columns.length) return null;
     rows.push(row);
@@ -379,6 +424,27 @@ export function parseInsert(tokens: Token[]): ParsedInsert | null {
   // the statement is more than it looks: leave it alone.
   if (index !== tokens.length) return null;
   return { table, columns, rows };
+}
+
+/**
+ * Parses one statement as a plain INSERT with a column list and literal
+ * values, or returns null when it is anything else (an UPDATE, a function
+ * call in the values, a comment inside, ...). Null means "pass through".
+ */
+export function parseInsert(tokens: Token[]): ParsedInsert | null {
+  const parsed = parseInsertExpressions(tokens);
+  if (parsed === null) return null;
+  const rows: ValueToken[][] = [];
+  for (const row of parsed.rows) {
+    const values: ValueToken[] = [];
+    for (const cell of row) {
+      const token = simpleValueToken(cell);
+      if (token === undefined) return null;
+      values.push(token);
+    }
+    rows.push(values);
+  }
+  return { table: parsed.table, columns: parsed.columns, rows };
 }
 
 /* ------------------------------------------------------------------------ */
@@ -691,7 +757,7 @@ async function patchSqlDocument(
   }
 
   const rawStatements = splitStatements(sql);
-  const parsed = rawStatements.map((statement) => parseInsert(statement.tokens));
+  const parsed = rawStatements.map((statement) => parseInsertExpressions(statement.tokens));
 
   // First pass: every id the file carries, and the highest sequence per
   // entity. Allocation starts above both, so a later statement cannot take an
@@ -705,8 +771,8 @@ async function patchSqlDocument(
     const idIndex = insert.columns.findIndex((column) => column.name.toLowerCase() === 'id');
     if (idIndex === -1) continue;
     for (const row of insert.rows) {
-      const token = row[idIndex]!;
-      if (token.kind !== 'number') continue;
+      const token = simpleNumberToken(row[idIndex]);
+      if (token === undefined) continue;
       const unsigned = toUnsigned(token.value as bigint);
       allFileIds.add(unsigned);
       const decoded = tryDecode(unsigned);
@@ -752,7 +818,7 @@ async function patchSqlDocument(
     const idUnsupported =
       state !== undefined &&
       idIndex !== -1 &&
-      insert!.rows.some((row) => row[idIndex]!.kind !== 'number');
+      insert!.rows.some((row) => simpleNumberToken(row[idIndex]) === undefined);
 
     let rewritten: string | null = null;
     if (processable && !idUnsupported) {
@@ -768,7 +834,7 @@ async function patchSqlDocument(
       for (const row of insert!.rows) {
         // The row's own id first: a self-reference in the same row then sees it.
         if (state !== undefined && idIndex !== -1) {
-          const token = row[idIndex]!;
+          const token = simpleNumberToken(row[idIndex])!;
           const unsigned = toUnsigned(token.value as bigint);
           const valid = isValid(state, unsigned);
           state.fileIds.add(unsigned);
@@ -797,8 +863,8 @@ async function patchSqlDocument(
           if (columnIndex === idIndex) continue;
           const owners = columnOwners[columnIndex];
           if (owners === undefined) continue;
-          const token = row[columnIndex]!;
-          if (token.kind !== 'number') continue;
+          const token = simpleNumberToken(row[columnIndex]);
+          if (token === undefined) continue;
           const unsigned = toUnsigned(token.value as bigint);
           let newId: bigint | undefined;
           for (const owner of owners) {
@@ -895,8 +961,11 @@ export async function runSqlPatch(
     // Patched inside the transaction so the ids come from the current
     // sequence and the duplicate check sees the current rows.
     const document = await patchSqlDocument(tx, sql, options);
-    for (const statement of document.statements) {
-      await tx.execute(statement);
+    // One batch, not one request per statement: T-SQL variables (DECLARE)
+    // live for a batch, so a file that declares @vars and uses them in its
+    // INSERTs fails with "Must declare the scalar variable" if split up.
+    if (document.statements.length > 0) {
+      await tx.execute(document.statements.join(';\n'));
     }
     return { executed: document.statements.length };
   });

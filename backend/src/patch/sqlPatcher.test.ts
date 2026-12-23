@@ -225,6 +225,36 @@ describe('patchSql', () => {
     expect(result.patchedSql).toContain(`VALUES (${fresh})`);
   });
 
+  it('rewrites placeholder ids when VALUES use expressions and variables', async () => {
+    const db = sqlFake();
+    const sql = [
+      'DECLARE @base INT = 5;',
+      "INSERT INTO [parent] ([id], [name], [code]) VALUES " +
+        "(0, N'Ada', (RIGHT(REPLICATE('0', 3) + CAST(@base + 1 AS VARCHAR(5)), 3))), " +
+        "(0, N'Bob', (RIGHT(REPLICATE('0', 3) + CAST(@base + 2 AS VARCHAR(5)), 3)));",
+    ].join('\n');
+
+    const result = await patchSql(db, sql, { random: () => 1n });
+
+    const first = encodeId(95n, 10n, 1n);
+    const second = encodeId(95n, 11n, 1n);
+    // The DECLARE passes through; the INSERT with expressions is understood.
+    expect(result.unparsed).toBe(1);
+    expect(result.mapping).toEqual([
+      { entity: 'MyModule.Parent', oldId: '0', newId: first.toString() },
+      { entity: 'MyModule.Parent', oldId: '0', newId: second.toString() },
+    ]);
+    expect(result.patchedSql).toContain('DECLARE @base INT = 5');
+    expect(result.patchedSql).toContain(
+      `(${first}, N'Ada', (RIGHT(REPLICATE('0', 3) + CAST(@base + 1 AS VARCHAR(5)), 3)))`,
+    );
+    expect(result.patchedSql).toContain(
+      `(${second}, N'Bob', (RIGHT(REPLICATE('0', 3) + CAST(@base + 2 AS VARCHAR(5)), 3)))`,
+    );
+    // Two ids allocated from sequence 10 -> next sequence is 12.
+    expect(result.patchedSql).toContain('object_sequence = 12');
+  })
+
   it('passes unparsed statements through unchanged', async () => {
     const db = sqlFake();
     const untouched = [
@@ -293,6 +323,27 @@ describe('SQL patch API', () => {
     expect(db.queries.every((query) => /^\s*SELECT/i.test(query.sql))).toBe(true);
     expect(db.transactionLog).toEqual([]);
   });
+
+  it('executes the patched statements as one batch so SQL Server variables keep scope', async () => {
+    const { app, db } = await connectedApp();
+    const sql = [
+      'DECLARE @base INT = 5;',
+      'INSERT INTO [parent] ([id], [name]) VALUES (333, CAST(@base AS VARCHAR(5)));',
+    ].join('\n');
+
+    const res = await request(app)
+      .post('/api/sql/patch/run')
+      .set(header)
+      .send({ sql, confirmDatabaseName: 'mendix' });
+
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ executed: 3 });
+    const executed = db.committedQueries.filter((query) => !/^\s*SELECT/i.test(query.sql));
+    expect(executed).toHaveLength(1);
+    expect(executed[0]!.sql).toContain('DECLARE @base INT = 5');
+    expect(executed[0]!.sql).toContain('INSERT INTO [parent]');
+    expect(executed[0]!.sql).toContain('UPDATE mendixsystem$entityidentifier');
+  })
 
   it('executes in one transaction and rejects a wrong confirmation name', async () => {
     const { app, db } = await connectedApp();
