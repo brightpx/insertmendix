@@ -190,7 +190,7 @@ describe('connection and catalog API', () => {
 
     await request(app).post('/api/connect').set(header).send(connection);
     const after = await request(app).get('/api/session').set(header);
-    expect(after.body).toEqual({ connected: true });
+    expect(after.body).toEqual({ connected: true, database: 'test' });
 
     const otherSession = await request(app).get('/api/session').set('x-session-id', 'session-2');
     expect(otherSession.body).toEqual({ connected: false });

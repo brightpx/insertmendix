@@ -29,14 +29,36 @@ interface ConnectResponse {
 }
 
 /**
- * The backend keys its in-memory connection pool on this header. The id is
- * generated once per page load and kept in a module variable - never in
- * localStorage or a cookie - so closing the tab forgets the session.
+ * The backend keys its in-memory connection pool on this header. The id lives
+ * in sessionStorage for the tab, so a page refresh keeps the same backend
+ * session (the connection is still open); closing the tab forgets it.
  */
-let sessionId: string | undefined
+const SESSION_ID_KEY = 'insertmendix.sessionId'
+
+function readSessionId(): string | undefined {
+  try {
+    return sessionStorage.getItem(SESSION_ID_KEY) ?? undefined
+  } catch {
+    return undefined
+  }
+}
+
+function writeSessionId(value: string | undefined): void {
+  try {
+    if (value === undefined) sessionStorage.removeItem(SESSION_ID_KEY)
+    else sessionStorage.setItem(SESSION_ID_KEY, value)
+  } catch {
+    // Storage unavailable: the in-memory id still works for this page.
+  }
+}
+
+let sessionId: string | undefined = readSessionId()
 
 function currentSessionId(): string {
-  sessionId ??= crypto.randomUUID()
+  if (sessionId === undefined) {
+    sessionId = crypto.randomUUID()
+    writeSessionId(sessionId)
+  }
   return sessionId
 }
 
@@ -57,6 +79,7 @@ export function onSessionLost(listener: () => void): () => void {
 function notifySessionLost(): void {
   // The old session id is dead; the next connect starts a fresh one.
   sessionId = undefined
+  writeSessionId(undefined)
   for (const listener of sessionLostListeners) listener()
 }
 
@@ -100,9 +123,38 @@ export function testConnection(connection: ConnectionRequest): Promise<{ ok: tru
   })
 }
 
+/** A saved connection as the backend file stores it (port stays a form string). */
+export interface SavedConnectionRecord {
+  name: string
+  value: {
+    dialect: Dialect
+    host: string
+    port: string
+    database: string
+    user: string
+    password: string
+    schema: string
+  }
+}
+
+/** Reads the connections saved on the backend machine (independent of port/origin). */
+export function getSavedConnections(): Promise<SavedConnectionRecord[]> {
+  return request<{ connections: SavedConnectionRecord[] }>('/connections').then(
+    (response) => response.connections,
+  )
+}
+
+/** Replaces the saved connections file with this list. */
+export function saveSavedConnections(connections: SavedConnectionRecord[]): Promise<void> {
+  return request<{ connections: SavedConnectionRecord[] }>('/connections', {
+    method: 'PUT',
+    body: JSON.stringify({ connections }),
+  }).then(() => undefined)
+}
+
 /** Whether the backend still holds an open database for this session. */
-export function getSessionStatus(): Promise<{ connected: boolean }> {
-  return request<{ connected: boolean }>('/session')
+export function getSessionStatus(): Promise<{ connected: boolean; database?: string }> {
+  return request<{ connected: boolean; database?: string }>('/session')
 }
 
 /** Lists the entities of the database this session is connected to. */
@@ -354,6 +406,22 @@ export interface BulkPreview {
   skippedStatements: number
   /** The first rows as they would be inserted (new ids are not assigned yet). */
   sampleRows: RowValues[]
+}
+
+/** A downloadable `.sql` template for the selected entity. */
+export interface BulkTemplate {
+  entity: string
+  table: string
+  filename: string
+  sql: string
+}
+
+/** Builds the INSERT template for the entity from the connected database; never writes. */
+export function bulkTemplate(entity: string): Promise<BulkTemplate> {
+  return request<BulkTemplate>('/bulk/template', {
+    method: 'POST',
+    body: JSON.stringify({ entity }),
+  })
 }
 
 /** Reads an uploaded .sql file's INSERTs for the entity; never writes. */

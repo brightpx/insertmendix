@@ -1,8 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import {
+  connect,
+  getEntities,
   getEntity,
+  getSavedConnections,
   getSessionStatus,
   onSessionLost,
+  saveSavedConnections,
   type AssociationMeta,
   type ConnectionRequest,
   type EntitySummary,
@@ -17,6 +21,7 @@ import { RowsEditor } from '../components/RowsEditor'
 import type { AttributeMeta, RowDraft } from '../types'
 import {
   emptyConnection,
+  toConnectionRequest,
   type ApplyConnectionRequest,
   type ConnectionFormValue,
   type SavedConnection,
@@ -27,8 +32,32 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
 
-/** Where saved connections persist on this machine, across page reloads. */
-const SAVED_CONNECTIONS_KEY = 'insertmendix.savedConnections.v1'
+/**
+ * Where older versions kept saved connections in the browser. Read once for
+ * migration into the backend file, then removed; the file is not tied to the
+ * browser origin, so changing the port no longer loses the list.
+ */
+const LEGACY_SAVED_CONNECTIONS_KEY = 'insertmendix.savedConnections.v1'
+
+/** Which saved connection was active last, so a refresh can restore it. */
+const LAST_CONNECTION_KEY = 'insertmendix.activeConnection.v1'
+
+function readLastConnection(): string {
+  try {
+    return localStorage.getItem(LAST_CONNECTION_KEY) ?? ''
+  } catch {
+    return ''
+  }
+}
+
+function writeLastConnection(name: string): void {
+  try {
+    if (name === '') localStorage.removeItem(LAST_CONNECTION_KEY)
+    else localStorage.setItem(LAST_CONNECTION_KEY, name)
+  } catch {
+    // Storage unavailable: the connection still works for this page.
+  }
+}
 
 /** Whether a stored value is a saved connection this page can load. */
 function isSavedConnection(value: unknown): value is SavedConnection {
@@ -47,10 +76,10 @@ function isSavedConnection(value: unknown): value is SavedConnection {
   )
 }
 
-/** The saved connections from storage, or none when there are none (yet). */
-function loadSavedConnections(): SavedConnection[] {
+/** Saved connections from the old localStorage location (for migration only). */
+function loadLegacyConnections(): SavedConnection[] {
   try {
-    const raw = localStorage.getItem(SAVED_CONNECTIONS_KEY)
+    const raw = localStorage.getItem(LEGACY_SAVED_CONNECTIONS_KEY)
     if (raw === null) return []
     const parsed: unknown = JSON.parse(raw)
     return Array.isArray(parsed) ? parsed.filter(isSavedConnection) : []
@@ -76,22 +105,66 @@ export function HomePage() {
   // The connected database's entities, listed in the sidebar's searchable
   // table list; one is selected at a time to drive the rows editor.
   const [entities, setEntities] = useState<EntitySummary[]>([])
-  // Saved connections live here so the sidebar shares them with the form,
-  // and persist on this machine so they survive a reload. A connection is
-  // saved automatically after a successful test or connect; Delete removes
-  // it from the sidebar and from storage.
-  const [savedConnections, setSavedConnections] = useState<SavedConnection[]>(loadSavedConnections)
+  // Saved connections live in the backend's JSON file (data/connections.json),
+  // so they survive reloads and port/origin changes. The page loads the file
+  // once (merging any old localStorage list into it), then writes the whole
+  // list back after every add/edit/delete.
+  const [savedConnections, setSavedConnections] = useState<SavedConnection[]>([])
+  const [connectionsLoaded, setConnectionsLoaded] = useState(false)
   const [applyRequest, setApplyRequest] = useState<ApplyConnectionRequest | null>(null)
   const requestNonce = useRef(0)
+  const restoreAttempted = useRef(false)
+  // Captured once on mount: a refresh with a remembered connection restores it.
+  const [restoreTarget] = useState(readLastConnection)
   const [editingName, setEditingName] = useState('')
 
   useEffect(() => {
-    try {
-      localStorage.setItem(SAVED_CONNECTIONS_KEY, JSON.stringify(savedConnections))
-    } catch {
-      // Storage full or unavailable: the in-memory list still works.
+    let cancelled = false
+    const legacy = loadLegacyConnections()
+    getSavedConnections()
+      .then((stored) => {
+        if (cancelled) return
+        // Merge rather than replace: a connection saved while this first read
+        // was still in flight must not be overwritten by the older file list.
+        setSavedConnections((current) => {
+          const merged: SavedConnection[] = [...stored]
+          for (const entry of [...legacy, ...current]) {
+            if (!merged.some((existing) => existing.name === entry.name)) merged.push(entry)
+          }
+          return merged
+        })
+        setConnectionsLoaded(true)
+        if (legacy.length > 0) {
+          try {
+            localStorage.removeItem(LEGACY_SAVED_CONNECTIONS_KEY)
+          } catch {
+            // Storage unavailable: the file still has the migrated entries.
+          }
+        }
+      })
+      .catch(() => {
+        if (cancelled) return
+        // Backend unreachable: fall back to any legacy list until it returns.
+        setSavedConnections((current) => {
+          const merged: SavedConnection[] = [...legacy]
+          for (const entry of current) {
+            if (!merged.some((existing) => existing.name === entry.name)) merged.push(entry)
+          }
+          return merged
+        })
+        setConnectionsLoaded(true)
+      })
+    return () => {
+      cancelled = true
     }
-  }, [savedConnections])
+  }, [])
+
+  useEffect(() => {
+    if (!connectionsLoaded) return
+    saveSavedConnections(savedConnections).catch(() => {
+      // Backend temporarily unavailable: the in-memory list still works.
+    })
+  }, [connectionsLoaded, savedConnections])
   // The connection popup starts closed (a page refresh must not pop it up);
   // the sidebar's Add button opens it, and connecting closes it again.
   const [connectionOpen, setConnectionOpen] = useState(false)
@@ -140,6 +213,7 @@ export function HomePage() {
     // and hide the form behind the compact connected state.
     setDatabaseName(connection.database)
     setActiveConnectionName(name ?? '')
+    if (name !== undefined && name !== '') writeLastConnection(name)
     setEditingName('')
     setConnectionOpen(false)
     setSelectedEntity('')
@@ -179,6 +253,57 @@ export function HomePage() {
     // handleDisconnected only touches stable state setters.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [databaseName])
+
+  // After a refresh, put the remembered connection back: reuse the same
+  // backend session (its id survives in sessionStorage) when it is still
+  // open, otherwise reconnect from the saved connections file.
+  useEffect(() => {
+    if (!connectionsLoaded || restoreAttempted.current) return
+    const lastName = restoreTarget
+    if (lastName === '') {
+      restoreAttempted.current = true
+      return
+    }
+    let cancelled = false
+    const restore = async () => {
+      try {
+        const entry = savedConnections.find((saved) => saved.name === lastName)
+        const status = await getSessionStatus()
+        if (cancelled) return
+        const database = status.database ?? entry?.value.database ?? ''
+        if (status.connected && database !== '') {
+          const loaded = await getEntities()
+          if (cancelled) return
+          setDatabaseName(database)
+          setActiveConnectionName(entry?.name ?? lastName)
+          setEntities(loaded)
+          setConnectionOpen(false)
+          const first = loaded.find((entity) => !entity.specialization)
+          if (first !== undefined) handleEntitySelected(first.entityName)
+          return
+        }
+        if (entry !== undefined) {
+          const request = toConnectionRequest(entry.value)
+          const loaded = await connect(request)
+          if (cancelled) return
+          handleConnected(request, entry.name)
+          setEntities(loaded)
+          const first = loaded.find((entity) => !entity.specialization)
+          if (first !== undefined) handleEntitySelected(first.entityName)
+        }
+      } catch {
+        // Could not restore: stay disconnected; Connect now still works.
+      } finally {
+        if (!cancelled) restoreAttempted.current = true
+      }
+    }
+    void restore()
+    return () => {
+      cancelled = true
+    }
+    // Runs once, when the saved connections list first finishes loading.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [connectionsLoaded, savedConnections, restoreTarget])
 
   function handleEntitySelected(entityName: string) {
     setSelectedEntity(entityName)
@@ -229,6 +354,7 @@ export function HomePage() {
     if (name === activeConnectionName) {
       setActiveConnectionName('')
     }
+    if (name === readLastConnection()) writeLastConnection('')
   }
 
   return (

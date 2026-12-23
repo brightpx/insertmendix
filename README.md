@@ -40,7 +40,9 @@ npm start
 - Connections are **saved automatically** after a successful test or connect and
   listed in the left sidebar, marked **Connected** while active. Each entry can be
   edited (replacing the saved entry), connected immediately, or deleted. They are
-  kept in this browser's `localStorage` so they survive a reload.
+  stored in the backend's JSON file `data/connections.json` (git-ignored), so
+  they survive reloads and changing the port/origin. Any older browser
+  `localStorage` list is migrated into the file automatically on first load.
 - The entity list is read from the database's own metadata
   (`mendixsystem$entity`), never typed by the user. Every table is listed in the
   left sidebar with a **Search tables** box (matches entity or physical table
@@ -49,6 +51,11 @@ npm start
 - The connection popup starts closed (a page refresh never pops it up), closes
   with Cancel, the × button, clicking the backdrop or Escape, and opens from
   **+ Add connection** in the sidebar.
+- Refreshing keeps the active connection: the tab's session id survives in
+  `sessionStorage`, so an open backend session is restored; if the backend was
+  restarted, the last saved connection reconnects automatically. A session that
+  disappears while the page is open clears the **Connected** badge (polled every
+  3s, on window focus, and on any `409 Not connected` response).
 - Selecting an entity loads its attributes (`mendixsystem$attribute` joined with
   the physical column types) and its id source (`mendixsystem$entityidentifier`:
   short id and `object_sequence`).
@@ -112,6 +119,23 @@ The generated script always builds the DSN with `?database=`, and percent-encode
 the user, password and database so an `@`, `:` or `/` in them cannot change the
 URL's shape.
 
+### Bulk import from .sql file
+
+The **Bulk import from .sql file** panel imports the INSERT rows of an uploaded file
+into the table selected in the sidebar, using the fast direct-insert path:
+
+- **Export SQL template** downloads a ready-to-fill `.sql` file for the selected
+  entity (all writable attribute and association columns; `id`, managed columns,
+  AutoNumber and binary columns are left out).
+- Uploading a file previews the rows for the selected table: columns map to
+  attribute/association names, `id` (missing or old) and managed columns are
+  dropped and regenerated, and INSERTs for other tables/non-INSERT statements are
+  skipped and counted.
+- Bulk import reads plain literal `VALUES` only; SQL scripts with `DECLARE`/
+  variables or expressions should use **Patch SQL file** instead.
+- **Import** requires the system user (lazy picker) and the typed database name;
+  everything runs in one transaction.
+
 ### Patch table
 
 The **Patch table** panel scans the selected entity's table for structurally
@@ -141,10 +165,12 @@ The **Patch SQL file** panel takes an uploaded `.sql` file of INSERT statements 
 checks the Mendix ids it carries against the connected database - read-only on the
 database.
 
-- Statements are tokenized one by one. Only plain
-  `INSERT INTO <known Mendix table> (<columns>) VALUES (...)` statements are
-  rewritten; everything else is passed through unchanged and counted as
-  "unparsed".
+- Statements are tokenized one by one. `INSERT INTO <known Mendix table>
+  (<columns>) VALUES (...)` statements are parsed with full literal values,
+  including expressions, functions and variables inside `VALUES`; their numeric
+  `id` cells are validated/rewritten while expressions stay untouched. Other
+  statements (`SET`, `DECLARE`, `UPDATE`, ...) are passed through unchanged and
+  counted as "unparsed".
 - Each inserted row's `id` is validated (decode, registered short id, duplicate
   within the file or against rows already in the table). One new id is assigned
   per distinct invalid object, from its entity's sequence.
@@ -155,8 +181,9 @@ database.
   touched entity whose sequence must move), so running it later cannot collide with
   the runtime.
 - The id mapping and the patched SQL are shown, the file can be downloaded, and
-  executing it is optional - it runs the whole file in one transaction after the
-  database name is typed, and rolls back on any failure.
+  executing it is optional - the whole patched file runs as one batch in one
+  transaction (so T-SQL `DECLARE` variables keep their scope) after the database
+  name is typed, and rolls back on any failure.
 
 ## Deferred / known limitations (v1)
 
@@ -231,10 +258,11 @@ docs/       Design and implementation plans
 
 - **Stop the Mendix app before a direct insert.** The runtime allocates ids from the
   same `object_sequence`, so inserting while it runs risks id collisions.
-- **Connection credentials:** the backend keeps them only in memory for the
-  session - sent in the request body, never logged or written to disk (the `.env`
-  used by the integration tests is git-ignored and never leaves the machine).
-  The browser, however, saves connections (including the password) in
-  `localStorage` on this machine so they can be reused after a reload; use
-  **Delete** in the sidebar to remove one, or clear site data on a shared machine.
+- **Connection credentials:** the active connection is held in backend memory
+  for the session and is never logged. Saved connections (including the password)
+  are written to `data/connections.json` on this machine so they survive a
+  reload and a port change; the file is git-ignored and created with owner-only
+  permissions where the OS supports it. Use **Delete** in the sidebar to remove
+  one from the file. The `.env` used by the integration tests is git-ignored and
+  never leaves the machine.
 - The generated SQL/MDL is always shown before anything executes.

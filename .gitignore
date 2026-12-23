@@ -15,11 +15,11 @@ blob-report/
 *.log
 npm-debug.log*
 
-# Environment files - connection credentials are never written to disk,
-# and nothing secret belongs in the repository
+# Environment files and local app data (saved connections hold credentials)
 .env
 .env.*
 !.env.example
+data/
 
 # Editor and OS noise
 .DS_Store

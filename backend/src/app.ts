@@ -5,7 +5,13 @@ import { createBulkRouter } from './api/bulkRoutes';
 import { createConnectionRouter, type ConnectFactory } from './api/connectionRoutes';
 import { createInsertRouter } from './api/insertRoutes';
 import { createPatchRouter } from './api/patchRoutes';
+import { createSavedConnectionRouter } from './api/savedConnectionRoutes';
 import { SessionStore } from './api/sessionStore';
+import {
+  defaultConnectionsFile,
+  FileConnectionStore,
+  type ConnectionStore,
+} from './connections/connectionStore';
 import { createSqlPatchRouter } from './api/sqlPatchRoutes';
 import { createStagingRouter, type Exec } from './api/stagingRoutes';
 import type { MendixDb } from './db/MendixDb';
@@ -28,6 +34,11 @@ export interface AppOptions {
    * omitted (tests) only the API is served.
    */
   staticDir?: string;
+  /**
+   * Where saved connections live. Defaults to the JSON file under `data/`
+   * (independent of the browser origin); tests inject one backed by a temp file.
+   */
+  connectionStore?: ConnectionStore;
 }
 
 /**
@@ -56,6 +67,12 @@ export function createApp(options: AppOptions = {}): express.Express {
   // One session store shared by every route: connecting in one router is what
   // lets the others see the same database.
   const sessions = new SessionStore();
+  app.use(
+    '/api',
+    createSavedConnectionRouter({
+      store: options.connectionStore ?? new FileConnectionStore(defaultConnectionsFile()),
+    }),
+  );
   app.use(
     '/api',
     createConnectionRouter({

@@ -11,10 +11,35 @@ function jsonResponse(body: unknown, status = 200): Response {
   } as Response
 }
 
+interface StoredConnection {
+  name: string
+  value: {
+    dialect: string
+    host: string
+    port: string
+    database: string
+    user: string
+    password: string
+    schema: string
+  }
+}
+
+/** The backend connections file, simulated in memory across a test. */
+let backendConnections: StoredConnection[] = []
+
 /** Routes fetch calls by path fragment; an unmatched path fails the test loudly. */
 function mockFetch(routes: Record<string, (body?: unknown) => unknown>) {
   const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
     const path = String(url)
+    // Match the connections file before the routes: '/api/connections' also
+    // contains the '/api/connect' fragment.
+    if (path.endsWith('/api/connections')) {
+      if ((init?.method ?? 'GET') === 'PUT') {
+        const body = JSON.parse(String(init?.body)) as { connections: StoredConnection[] }
+        backendConnections = body.connections
+      }
+      return jsonResponse({ connections: backendConnections })
+    }
     for (const [fragment, handler] of Object.entries(routes)) {
       if (path.includes(fragment)) {
         const body = init?.body === undefined ? undefined : JSON.parse(String(init.body))
@@ -61,16 +86,17 @@ function fillConnectionForm() {
   fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'secret' } })
 }
 
-/** The saved connections currently in localStorage. */
-function storedConnections(): { name: string; value: { database: string } }[] {
-  const raw = localStorage.getItem('insertmendix.savedConnections.v1')
-  return raw === null ? [] : JSON.parse(raw)
+/** The connections currently saved in the backend file (in-memory fake). */
+function storedConnections(): StoredConnection[] {
+  return backendConnections
 }
 
 describe('HomePage', () => {
   afterEach(() => {
     vi.unstubAllGlobals()
     localStorage.clear()
+    sessionStorage.clear()
+    backendConnections = []
   })
 
   it('loads the selected entity and edits a row for inserting', async () => {
@@ -188,11 +214,13 @@ describe('HomePage', () => {
     expect(screen.getByRole('button', { name: 'Edit' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Connect now' })).toBeInTheDocument()
     expect(screen.getByText('Connected')).toBeInTheDocument()
-    expect(storedConnections().map((entry) => entry.name)).toEqual(['mendix'])
+    await waitFor(() =>
+      expect(storedConnections().map((entry) => entry.name)).toEqual(['mendix']),
+    )
     expect(storedConnections()[0]?.value.database).toBe('mendix')
 
     fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
-    expect(storedConnections()).toEqual([])
+    await waitFor(() => expect(storedConnections()).toEqual([]))
     expect(screen.queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument()
   })
 
@@ -216,7 +244,9 @@ describe('HomePage', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Connect' }))
 
     await screen.findByRole('columnheader', { name: 'Name' })
-    expect(storedConnections().map((entry) => entry.name)).toEqual(['prod'])
+    await waitFor(() =>
+      expect(storedConnections().map((entry) => entry.name)).toEqual(['prod']),
+    )
     expect(screen.queryByRole('heading', { name: 'Add connection' })).not.toBeInTheDocument()
   })
 
@@ -233,7 +263,9 @@ describe('HomePage', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Test Connection' }))
 
     await screen.findByRole('status')
-    expect(storedConnections().map((entry) => entry.name)).toEqual(['mxloan'])
+    await waitFor(() =>
+      expect(storedConnections().map((entry) => entry.name)).toEqual(['mxloan']),
+    )
     expect(screen.getByRole('button', { name: 'Edit' })).toBeInTheDocument()
   })
 
@@ -287,7 +319,124 @@ describe('HomePage', () => {
     expect(screen.getByText('Connect to a database to list its tables.')).toBeInTheDocument()
   })
 
+  it('loads saved connections from the backend file', async () => {
+    backendConnections = [
+      {
+        name: 'mxloan',
+        value: {
+          dialect: 'sqlserver',
+          host: 'localhost',
+          port: '1433',
+          database: 'mxloan',
+          user: 'sa',
+          password: 'secret',
+          schema: '',
+        },
+      },
+    ]
+    mockFetch({})
+    render(<HomePage />)
+
+    expect(await screen.findByRole('button', { name: 'Connect now' })).toBeInTheDocument()
+    expect(screen.getByText('mxloan')).toBeInTheDocument()
+  })
+
+  it('restores the connection after a page refresh', async () => {
+    mockFetch({
+      '/api/session': () => ({ connected: true, database: 'mendix' }),
+      '/api/connect': () => ({ ok: true, entities: [customer] }),
+      '/api/entities/MyModule.Customer': () => customerDetail,
+      '/api/entities': () => [customer],
+    })
+    const first = render(<HomePage />)
+    openConnectionForm()
+    fillConnectionForm()
+    fireEvent.click(screen.getByRole('button', { name: 'Connect' }))
+    await screen.findByRole('columnheader', { name: 'Name' })
+    await waitFor(() =>
+      expect(storedConnections().map((entry) => entry.name)).toEqual(['mendix']),
+    )
+    first.unmount()
+
+    // A refresh mounts a fresh page; the open backend session and the saved
+    // connection name put the Connected state and tables back.
+    render(<HomePage />)
+    expect(await screen.findByText('Connected')).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Add connection' })).not.toBeInTheDocument()
+    expect(await screen.findByRole('columnheader', { name: 'Name' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /MyModule\.Customer/ })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+  })
+
+  it('reconnects from the saved file when the backend session is gone after a refresh', async () => {
+    let sessionAlive = false
+    backendConnections = [
+      {
+        name: 'mxloan',
+        value: {
+          dialect: 'sqlserver',
+          host: 'localhost',
+          port: '1433',
+          database: 'mendix',
+          user: 'sa',
+          password: 'secret',
+          schema: '',
+        },
+      },
+    ]
+    localStorage.setItem('insertmendix.activeConnection.v1', 'mxloan')
+    mockFetch({
+      '/api/session': () =>
+        sessionAlive ? { connected: true, database: 'mendix' } : { connected: false },
+      '/api/connect': () => {
+        sessionAlive = true
+        return { ok: true, entities: [customer] }
+      },
+      '/api/entities/MyModule.Customer': () => customerDetail,
+      '/api/entities': () => [customer],
+    })
+    render(<HomePage />)
+
+    expect(await screen.findByText('Connected')).toBeInTheDocument()
+    expect(await screen.findByRole('columnheader', { name: 'Name' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /MyModule\.Customer/ })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+  })
+
+  it('migrates connections from old localStorage into the backend file', async () => {
+    localStorage.setItem(
+      'insertmendix.savedConnections.v1',
+      JSON.stringify([
+        {
+          name: 'legacy',
+          value: {
+            dialect: 'postgres',
+            host: 'localhost',
+            port: '5432',
+            database: 'mendix',
+            user: 'mx',
+            password: 'secret',
+            schema: '',
+          },
+        },
+      ]),
+    )
+    mockFetch({})
+    render(<HomePage />)
+
+    await waitFor(() =>
+      expect(storedConnections().map((entry) => entry.name)).toEqual(['legacy']),
+    )
+    expect(localStorage.getItem('insertmendix.savedConnections.v1')).toBeNull()
+    expect(await screen.findByRole('button', { name: 'Connect now' })).toBeInTheDocument()
+  })
+
   it('closes the connection popup with Cancel, the close button, backdrop and Escape', () => {
+    mockFetch({})
     render(<HomePage />)
     const heading = () => screen.queryByRole('heading', { name: 'Add connection' })
     expect(heading()).not.toBeInTheDocument()

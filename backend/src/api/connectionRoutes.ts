@@ -182,7 +182,7 @@ export function createConnectionRouter({ connect, sessions }: ConnectionRouterOp
   router.get('/session', (req, res) => {
     const id = sessionId(req);
     const db = id === undefined ? undefined : sessions.get(id);
-    res.json({ connected: db !== undefined });
+    res.json({ connected: db !== undefined, ...(db === undefined ? {} : { database: db.database }) });
   });
 
   router.get('/system-users', async (req, res) => {
