@@ -41,6 +41,9 @@ export interface BulkPreview {
   sampleRows: RowValues[];
 }
 
+/** Rows returned in the preview table; Import still inserts every row. */
+const PREVIEW_SAMPLE_ROWS = 50;
+
 /** What was planned: the rows to insert plus the preview they came from. */
 interface BulkPlan {
   rows: RowValues[];
@@ -319,7 +322,7 @@ async function planBulkImport(db: MendixDb, entity: string, sql: string): Promis
       mappedColumns,
       ignoredColumns,
       skippedStatements,
-      sampleRows: rows.slice(0, 5),
+      sampleRows: rows.slice(0, PREVIEW_SAMPLE_ROWS),
     },
   };
 }

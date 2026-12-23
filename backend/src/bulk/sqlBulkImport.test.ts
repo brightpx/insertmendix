@@ -84,6 +84,20 @@ describe('bulk preview table mismatch', () => {
 });
 
 describe('bulk preview values', () => {
+  it('returns up to 50 preview rows while still counting all of them', async () => {
+    const values = Array.from({ length: 60 }, (_, index) => `('r${index}')`).join(', ');
+    const preview = await previewBulkImport(
+      customerFake(),
+      'MyModule.Customer',
+      `INSERT INTO [customer] ([name]) VALUES ${values};`,
+    );
+
+    expect(preview.rowCount).toBe(60);
+    expect(preview.sampleRows).toHaveLength(50);
+    expect(preview.sampleRows[0]).toEqual({ Name: 'r0' });
+    expect(preview.sampleRows[49]).toEqual({ Name: 'r49' });
+  });
+
   it('treats empty cells as NULL and evaluates expressions against the database', async () => {
     const db = fakeMendixDb(
       new Map<SqlPattern, unknown[]>([

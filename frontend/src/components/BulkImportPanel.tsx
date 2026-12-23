@@ -202,6 +202,12 @@ export function BulkImportPanel({ entity, databaseName, systemUserId: systemUser
             </p>
           )}
           <SampleRows preview={preview} />
+          {preview.rowCount > preview.sampleRows.length && (
+            <p className="insert-hint">
+              Showing the first {preview.sampleRows.length} of {preview.rowCount} rows; Import
+              inserts all {preview.rowCount} rows.
+            </p>
+          )}
 
           <p className="warning-message">
             Stop the Mendix app before importing: the runtime allocates ids from the same object
