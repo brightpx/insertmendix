@@ -18,11 +18,14 @@ an editable table, and shows the generated SQL/MDL before anything runs.
 
 ```powershell
 npm install
-npm run dev
+npm start
 ```
 
-- Backend: http://127.0.0.1:4000 (`GET /api/health` → `{ "status": "UP" }`)
-- Frontend: the Vite dev server, which proxies `/api` to the backend
+- **One port:** http://127.0.0.1:4000 serves both the built frontend and the API
+  (`GET /api/health` → `{ "status": "UP" }`). `npm start` builds both workspaces,
+  then the backend serves `frontend/dist` on its own port.
+- For a hot-reload dev loop, `npm run dev` still runs the backend on 4000 and Vite
+  on 5173 (Vite proxies `/api` to the backend).
 
 ## Feature inventory (v1)
 

@@ -1,3 +1,5 @@
+import { existsSync } from 'node:fs';
+import path from 'node:path';
 import express from 'express';
 import { createBulkRouter } from './api/bulkRoutes';
 import { createConnectionRouter, type ConnectFactory } from './api/connectionRoutes';
@@ -21,6 +23,11 @@ export interface AppOptions {
    * real mxcli; tests inject a fake and never run a process.
    */
   exec?: Exec;
+  /**
+   * The built frontend directory to serve on the same port as the API. When
+   * omitted (tests) only the API is served.
+   */
+  staticDir?: string;
 }
 
 /**
@@ -64,6 +71,26 @@ export function createApp(options: AppOptions = {}): express.Express {
     '/api',
     createStagingRouter({ connect: options.connect ?? connectToMendixDb, exec: options.exec }),
   );
+
+  if (options.staticDir !== undefined) {
+    const staticDir = options.staticDir;
+    const indexPath = path.join(staticDir, 'index.html');
+    // Frontend and API share one port: built assets first, then the SPA shell
+    // for every other GET path. API paths never fall back to HTML.
+    app.use(express.static(staticDir));
+    app.use((req, res, next) => {
+      if (req.method !== 'GET' || req.path === '/api' || req.path.startsWith('/api/')) {
+        next();
+        return;
+      }
+      if (!existsSync(indexPath)) {
+        res.status(503).type('text/plain').send('Frontend build not found. Run: npm run build');
+        return;
+      }
+      res.sendFile(indexPath);
+    });
+  }
+
   // Last resort: a JSON error instead of Express's HTML page with a stack.
   app.use(
     (error: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
