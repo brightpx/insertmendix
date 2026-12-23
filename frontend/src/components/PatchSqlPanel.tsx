@@ -5,6 +5,13 @@ import {
   type SqlPatchResult,
   type SqlPatchRunResult,
 } from '../api/client'
+import { paginate } from '../pagination'
+import { Pager } from './Pager'
+
+/** Mapping rows shown per page; a large file can rewrite thousands of ids. */
+const MAPPING_PAGE_SIZE = 50
+/** Characters of patched SQL shown in the preview; the download is always full. */
+const PATCHED_PREVIEW_LIMIT = 20_000
 
 export interface PatchSqlPanelProps {
   /** The connected database's name: executing a patch requires typing it. */
@@ -38,6 +45,7 @@ export function PatchSqlPanel({ databaseName }: PatchSqlPanelProps) {
   const [confirmName, setConfirmName] = useState('')
   const [executing, setExecuting] = useState(false)
   const [runResult, setRunResult] = useState<SqlPatchRunResult | null>(null)
+  const [mappingPage, setMappingPage] = useState(1)
 
   async function handleFile(event: React.ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0]
@@ -46,6 +54,7 @@ export function PatchSqlPanel({ databaseName }: PatchSqlPanelProps) {
     setError('')
     setResult(null)
     setRunResult(null)
+    setMappingPage(1)
     // A confirmation belongs to one file: a new upload starts unconfirmed.
     setConfirmName('')
     setPatching(true)
@@ -85,6 +94,12 @@ export function PatchSqlPanel({ databaseName }: PatchSqlPanelProps) {
     result === null
       ? undefined
       : `data:text/plain;charset=utf-8,${encodeURIComponent(result.patchedSql)}`
+  const mappingInfo =
+    result === null ? null : paginate(result.mapping, mappingPage, MAPPING_PAGE_SIZE)
+  const patchedPreview =
+    result === null ? '' : result.patchedSql.slice(0, PATCHED_PREVIEW_LIMIT)
+  const patchedTruncated =
+    result !== null && result.patchedSql.length > PATCHED_PREVIEW_LIMIT
 
   return (
     <section className="panel patch-sql-panel" aria-labelledby={headingId}>
@@ -114,25 +129,39 @@ export function PatchSqlPanel({ databaseName }: PatchSqlPanelProps) {
           {result.mapping.length === 0 ? (
             <p className="insert-hint">Every id in the file is valid: nothing was rewritten.</p>
           ) : (
-            <table className="patch-preview">
-              <thead>
-                <tr>
-                  <th>Entity</th>
-                  <th>Old id</th>
-                  <th>New id</th>
-                </tr>
-              </thead>
-              <tbody>
-                {result.mapping.map((entry, index) => (
-                  // A duplicated id can be mapped twice: only the position is unique.
-                  <tr key={`${entry.entity}-${entry.oldId}-${index}`}>
-                    <td>{entry.entity}</td>
-                    <td>{entry.oldId}</td>
-                    <td>{entry.newId}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            <>
+              <div className="table-scroll">
+                <table className="patch-preview">
+                  <thead>
+                    <tr>
+                      <th>Entity</th>
+                      <th>Old id</th>
+                      <th>New id</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {(mappingInfo?.items ?? []).map((entry, index) => (
+                      // A duplicated id can be mapped twice: only the position is unique.
+                      <tr key={`${entry.entity}-${entry.oldId}-${(mappingInfo?.start ?? 0) + index}`}>
+                        <td>{entry.entity}</td>
+                        <td>{entry.oldId}</td>
+                        <td>{entry.newId}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              {mappingInfo !== null && (
+                <Pager
+                  page={mappingInfo.page}
+                  pageSize={MAPPING_PAGE_SIZE}
+                  total={mappingInfo.total}
+                  onPageChange={setMappingPage}
+                  itemLabel="Mappings"
+                  label="Id mapping pages"
+                />
+              )}
+            </>
           )}
           {result.unparsed > 0 && (
             <p className="insert-hint">
@@ -142,7 +171,13 @@ export function PatchSqlPanel({ databaseName }: PatchSqlPanelProps) {
           )}
 
           <h3>Patched SQL</h3>
-          <pre className="sql-preview">{result.patchedSql}</pre>
+          <pre className="sql-preview">{patchedPreview}</pre>
+          {patchedTruncated && (
+            <p className="insert-hint">
+              Showing the first {PATCHED_PREVIEW_LIMIT.toLocaleString()} of{' '}
+              {result.patchedSql.length.toLocaleString()} characters; the download has the full file.
+            </p>
+          )}
           <a className="download-link" href={downloadHref} download="patched.sql">
             Download patched SQL
           </a>

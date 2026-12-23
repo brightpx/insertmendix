@@ -408,7 +408,7 @@ input::placeholder {
   max-width: 180px;
 }
 
-.rows-pagination {
+.pager {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -416,7 +416,7 @@ input::placeholder {
   margin-top: 14px;
 }
 
-.rows-pagination button {
+.pager button {
   font: inherit;
   padding: 6px 14px;
 }

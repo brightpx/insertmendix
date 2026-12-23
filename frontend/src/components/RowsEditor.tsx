@@ -1,5 +1,7 @@
 import { useId, useState } from 'react'
 import type { AssociationMeta } from '../api/client'
+import { paginate } from '../pagination'
+import { Pager } from './Pager'
 import { attributeKind, type AttributeKind, type AttributeMeta, type RowDraft } from '../types'
 
 /** Upper bound for a single bulk add; more rows at once is a mistake, not a plan. */
@@ -155,10 +157,7 @@ export function RowsEditor({
 
   // Lazy rendering: compute the current page from the rows present, clamping
   // the page if rows were deleted or the entity changed.
-  const totalPages = Math.max(1, Math.ceil(rows.length / ROWS_PER_PAGE))
-  const currentPage = Math.min(page, totalPages)
-  const pageStart = (currentPage - 1) * ROWS_PER_PAGE
-  const pageRows = rows.slice(pageStart, pageStart + ROWS_PER_PAGE)
+  const pageInfo = paginate(rows, page, ROWS_PER_PAGE)
 
   function updateCell(rowKey: string, attributeName: string, value: string) {
     onChange(
@@ -190,7 +189,7 @@ export function RowsEditor({
     const next = rows.filter((row) => row.key !== rowKey)
     onChange(next)
     const nextPages = Math.max(1, Math.ceil(next.length / ROWS_PER_PAGE))
-    if (currentPage > nextPages) setPage(nextPages)
+    if (pageInfo.page > nextPages) setPage(nextPages)
   }
 
   return (
@@ -219,8 +218,8 @@ export function RowsEditor({
               </tr>
             </thead>
               <tbody>
-                {pageRows.map((row, rowIndex) => {
-                  const rowNumber = pageStart + rowIndex + 1
+                {pageInfo.items.map((row, rowIndex) => {
+                  const rowNumber = pageInfo.start + rowIndex + 1
                   return (
                     <tr key={row.key}>
                       {attributes.map((attribute) => (
@@ -271,28 +270,14 @@ export function RowsEditor({
             </p>
           )}
 
-          {rows.length > ROWS_PER_PAGE && (
-            <div className="rows-pagination" aria-label="Rows pages">
-              <button
-                type="button"
-                onClick={() => setPage(Math.max(1, currentPage - 1))}
-                disabled={currentPage <= 1}
-              >
-                Previous
-              </button>
-              <span className="rows-page-info">
-                Rows {pageStart + 1}–{Math.min(pageStart + ROWS_PER_PAGE, rows.length)} of{' '}
-                {rows.length} · Page {currentPage} of {totalPages}
-              </span>
-              <button
-                type="button"
-                onClick={() => setPage(Math.min(totalPages, currentPage + 1))}
-                disabled={currentPage >= totalPages}
-              >
-                Next
-              </button>
-            </div>
-          )}
+          <Pager
+            page={pageInfo.page}
+            pageSize={ROWS_PER_PAGE}
+            total={rows.length}
+            onPageChange={setPage}
+            itemLabel="Rows"
+            label="Rows pages"
+          />
 
           <div className="rows-actions">
             <button type="button" onClick={() => addRows(1)}>

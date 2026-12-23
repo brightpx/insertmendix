@@ -1,6 +1,11 @@
 import { useId, useState } from 'react'
 import type { EntitySummary } from '../api/client'
 import { savedSummary, type SavedConnection } from '../connectionForm'
+import { paginate } from '../pagination'
+import { Pager } from './Pager'
+
+/** Tables shown per page in the sidebar list. */
+const TABLE_PAGE_SIZE = 50
 
 export interface ConnectionSidebarProps {
   /** Connections saved during this page session, for reuse. */
@@ -44,6 +49,7 @@ export function ConnectionSidebar({
   const tablesHeadingId = useId()
   const searchId = useId()
   const [search, setSearch] = useState('')
+  const [tablePage, setTablePage] = useState(1)
 
   const query = search.trim().toLowerCase()
   const visibleEntities =
@@ -54,6 +60,7 @@ export function ConnectionSidebar({
             entity.entityName.toLowerCase().includes(query) ||
             entity.tableName.toLowerCase().includes(query),
         )
+  const tableInfo = paginate(visibleEntities, tablePage, TABLE_PAGE_SIZE)
 
   return (
     <aside className="panel sidebar" aria-labelledby={headingId}>
@@ -114,36 +121,49 @@ export function ConnectionSidebar({
               type="search"
               value={search}
               placeholder={`Search ${entities.length} tables...`}
-              onChange={(event) => setSearch(event.target.value)}
+              onChange={(event) => {
+                setSearch(event.target.value)
+                setTablePage(1)
+              }}
             />
           </div>
           {visibleEntities.length === 0 ? (
             <p className="insert-hint">No tables match “{search.trim()}”.</p>
           ) : (
-            <ul className="table-list" aria-labelledby={tablesHeadingId}>
-              {visibleEntities.map((entity) => {
-                const selected = entity.entityName === selectedEntity
-                const label = entity.specialization
-                  ? `${entity.entityName} (specialization - not supported yet)`
-                  : entity.entityName
-                return (
-                  <li key={entity.entityName}>
-                    <button
-                      type="button"
-                      className={selected ? 'table-item is-selected' : 'table-item'}
-                      data-entity={entity.entityName}
-                      title={label}
-                      aria-pressed={selected}
-                      disabled={entity.specialization}
-                      onClick={() => onSelectEntity(entity.entityName)}
-                    >
-                      <span className="table-item-name">{entity.entityName}</span>
-                      <span className="table-item-table">{entity.tableName}</span>
-                    </button>
-                  </li>
-                )
-              })}
-            </ul>
+            <>
+              <ul className="table-list" aria-labelledby={tablesHeadingId}>
+                {tableInfo.items.map((entity) => {
+                  const selected = entity.entityName === selectedEntity
+                  const label = entity.specialization
+                    ? `${entity.entityName} (specialization - not supported yet)`
+                    : entity.entityName
+                  return (
+                    <li key={entity.entityName}>
+                      <button
+                        type="button"
+                        className={selected ? 'table-item is-selected' : 'table-item'}
+                        data-entity={entity.entityName}
+                        title={label}
+                        aria-pressed={selected}
+                        disabled={entity.specialization}
+                        onClick={() => onSelectEntity(entity.entityName)}
+                      >
+                        <span className="table-item-name">{entity.entityName}</span>
+                        <span className="table-item-table">{entity.tableName}</span>
+                      </button>
+                    </li>
+                  )
+                })}
+              </ul>
+              <Pager
+                page={tableInfo.page}
+                pageSize={TABLE_PAGE_SIZE}
+                total={tableInfo.total}
+                onPageChange={setTablePage}
+                itemLabel="Tables"
+                label="Table list pages"
+              />
+            </>
           )}
         </>
       )}

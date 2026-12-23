@@ -105,6 +105,27 @@ describe('PatchPanel', () => {
     expect(screen.getByText('Cannot be repaired automatically')).toBeInTheDocument()
   })
 
+  it('pages a long list of invalid ids instead of rendering all of them', async () => {
+    const invalid = Array.from({ length: 120 }, (_, index) => ({
+      id: `old-${index}`,
+      problems: ['duplicate'],
+      newId: `new-${index}`,
+    }))
+    mockFetch({ '/api/patch/preview': () => ({ checked: 120, invalid }) })
+    renderPanel()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Patch table' }))
+    expect(await screen.findByText('old-0')).toBeInTheDocument()
+    expect(document.querySelectorAll('.patch-preview tbody tr')).toHaveLength(50)
+    expect(screen.queryByText('old-50')).not.toBeInTheDocument()
+    expect(screen.getByText(/Ids 1–50 of 120/)).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }))
+    expect(screen.getByText('old-50')).toBeInTheDocument()
+    expect(screen.queryByText('old-0')).not.toBeInTheDocument()
+    expect(document.querySelectorAll('.patch-preview tbody tr')).toHaveLength(50)
+  })
+
   it('shows the server error when the patch is refused', async () => {
     vi.stubGlobal(
       'fetch',

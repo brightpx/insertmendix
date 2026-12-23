@@ -62,6 +62,26 @@ describe('ConnectionSidebar', () => {
     expect(screen.getByText(/No tables match/)).toBeInTheDocument()
   })
 
+  it('pages a large table list and resets to page 1 when searching', () => {
+    const many = Array.from({ length: 120 }, (_, index) => ({
+      entityName: `MyModule.Table${String(index).padStart(3, '0')}`,
+      tableName: `mymodule$table${index}`,
+      specialization: false,
+    }))
+    renderSidebar({ entities: many })
+
+    expect(screen.getByText('MyModule.Table000')).toBeInTheDocument()
+    expect(screen.queryByText('MyModule.Table050')).not.toBeInTheDocument()
+    expect(screen.getByText(/Tables 1–50 of 120/)).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }))
+    expect(screen.getByText('MyModule.Table050')).toBeInTheDocument()
+    expect(screen.queryByText('MyModule.Table000')).not.toBeInTheDocument()
+
+    fireEvent.change(screen.getByLabelText('Search tables'), { target: { value: 'Table00' } })
+    expect(screen.getByText('MyModule.Table000')).toBeInTheDocument()
+  })
+
   it('selects a table on click', () => {
     const props = renderSidebar()
     fireEvent.click(screen.getByRole('button', { name: /MyModule\.Order/ }))

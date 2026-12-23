@@ -5,6 +5,11 @@ import {
   type PatchPreview,
   type PatchResult,
 } from '../api/client'
+import { paginate } from '../pagination'
+import { Pager } from './Pager'
+
+/** Invalid ids shown per page; a table can have thousands. */
+const INVALID_PAGE_SIZE = 50
 
 export interface PatchPanelProps {
   /** The selected entity's name. */
@@ -45,11 +50,17 @@ export function PatchPanel({ entity, databaseName }: PatchPanelProps) {
   const [previewing, setPreviewing] = useState(false)
   const [confirmName, setConfirmName] = useState('')
   const [executing, setExecuting] = useState(false)
+  const [page, setPage] = useState(1)
 
   const current = scan !== null && scan.entity === entity ? scan : null
+  const invalidPage =
+    current !== null && current.preview !== null
+      ? paginate(current.preview.invalid, page, INVALID_PAGE_SIZE)
+      : null
 
   async function handlePreview() {
     setPreviewing(true)
+    setPage(1)
     // A confirmation belongs to one scan: a fresh scan starts unconfirmed.
     setConfirmName('')
     try {
@@ -116,25 +127,37 @@ export function PatchPanel({ entity, databaseName }: PatchPanelProps) {
             {current.preview.invalid.length === 1 ? 'id' : 'ids'} in {current.preview.checked}{' '}
             rows. Nothing has been written yet.
           </p>
-          <table className="patch-preview">
-            <thead>
-              <tr>
-                <th>Old id</th>
-                <th>Problems</th>
-                <th>New id</th>
-              </tr>
-            </thead>
-            <tbody>
-              {current.preview.invalid.map((row, index) => (
-                // Two duplicated rows share their old id: only the position is unique.
-                <tr key={`${row.id}-${index}`}>
-                  <td>{row.id}</td>
-                  <td>{row.problems.join(', ')}</td>
-                  <td>{row.newId ?? 'Cannot be repaired automatically'}</td>
+          <div className="table-scroll">
+            <table className="patch-preview">
+              <thead>
+                <tr>
+                  <th>Old id</th>
+                  <th>Problems</th>
+                  <th>New id</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {(invalidPage?.items ?? []).map((row, index) => (
+                  // Two duplicated rows share their old id: only the position is unique.
+                  <tr key={`${row.id}-${(invalidPage?.start ?? 0) + index}`}>
+                    <td>{row.id}</td>
+                    <td>{row.problems.join(', ')}</td>
+                    <td>{row.newId ?? 'Cannot be repaired automatically'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          {invalidPage !== null && (
+            <Pager
+              page={invalidPage.page}
+              pageSize={INVALID_PAGE_SIZE}
+              total={invalidPage.total}
+              onPageChange={setPage}
+              itemLabel="Ids"
+              label="Invalid ids pages"
+            />
+          )}
 
           <p className="warning-message">
             Stop the Mendix app before patching: the runtime allocates ids from the same object

@@ -71,6 +71,36 @@ describe('PatchSqlPanel', () => {
     expect(await screen.findByText('Executed 2 statements.')).toBeInTheDocument()
   })
 
+  it('pages a long id mapping list and keeps the download link', async () => {
+    const mapping = Array.from({ length: 120 }, (_, index) => ({
+      entity: 'MyModule.Parent',
+      oldId: `old-${index}`,
+      newId: `new-${index}`,
+    }))
+    mockFetch({
+      '/api/sql/patch': () => ({
+        patchedSql: 'INSERT INTO [parent] ([id]) VALUES (1);',
+        mapping,
+        unparsed: 0,
+      }),
+    })
+    render(<PatchSqlPanel databaseName="mendix" />)
+
+    fireEvent.change(screen.getByLabelText('SQL file'), {
+      target: { files: [sqlFile('INSERT INTO [parent] ([id]) VALUES (1);')] },
+    })
+
+    expect(await screen.findByText('old-0')).toBeInTheDocument()
+    expect(document.querySelectorAll('.patch-preview tbody tr')).toHaveLength(50)
+    expect(screen.queryByText('old-50')).not.toBeInTheDocument()
+    expect(screen.getByText(/Mappings 1–50 of 120/)).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /Download/ })).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }))
+    expect(screen.getByText('old-50')).toBeInTheDocument()
+    expect(screen.queryByText('old-0')).not.toBeInTheDocument()
+  })
+
   it('shows the server error when the file cannot be patched', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => jsonResponse({ error: 'Not connected' }, 409)))
     render(<PatchSqlPanel databaseName="mendix" />)
