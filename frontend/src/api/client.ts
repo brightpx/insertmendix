@@ -69,6 +69,14 @@ export async function connect(connection: ConnectionRequest): Promise<EntitySumm
   return response.entities
 }
 
+/** Tests a connection without opening a session for it. */
+export function testConnection(connection: ConnectionRequest): Promise<{ ok: true }> {
+  return request<{ ok: true }>('/connect/test', {
+    method: 'POST',
+    body: JSON.stringify(connection),
+  })
+}
+
 /** Lists the entities of the database this session is connected to. */
 export function getEntities(): Promise<EntitySummary[]> {
   return request<EntitySummary[]>('/entities')

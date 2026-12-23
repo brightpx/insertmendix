@@ -1,16 +1,47 @@
 /* Layout for the insertmendix page. Plain semantic HTML, no theme. */
 
-.home-page {
-  max-width: 640px;
+.home-layout {
+  display: flex;
+  gap: 24px;
+  align-items: flex-start;
+  max-width: 1180px;
+  width: 100%;
   margin: 0 auto;
   padding: 2rem 1rem 4rem;
+  box-sizing: border-box;
+}
+
+.home-page {
+  flex: 1;
+  min-width: 0;
   text-align: left;
 }
 
+.sidebar {
+  width: 290px;
+  flex-shrink: 0;
+  position: sticky;
+  top: 16px;
+}
+
+@media (max-width: 860px) {
+  .home-layout {
+    flex-direction: column;
+  }
+  .sidebar {
+    width: auto;
+    position: static;
+  }
+}
+
 .page-header h1 {
-  font-size: 32px;
+  font-size: 34px;
   letter-spacing: -0.6px;
   margin: 0 0 4px;
+  background: linear-gradient(90deg, #e0e7ff, #7dd3fc 55%, #a5b4fc);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
 }
 
 .page-header p {
@@ -19,9 +50,60 @@
 
 .panel {
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: 12px;
   padding: 20px;
   margin-bottom: 24px;
+  background: linear-gradient(180deg, var(--panel-bg-2), var(--panel-bg));
+  box-shadow: var(--shadow);
+}
+
+button {
+  font: inherit;
+  color: var(--text-h);
+  background: var(--accent-bg);
+  border: 1px solid var(--accent-border);
+  border-radius: 8px;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease, transform 0.05s ease;
+}
+
+button:hover:not(:disabled) {
+  background: rgba(56, 189, 248, 0.28);
+  border-color: var(--accent);
+}
+
+button:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+a {
+  color: var(--accent);
+}
+
+input,
+select,
+textarea {
+  color: var(--text-h);
+  background: var(--code-bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+input:focus,
+select:focus,
+textarea:focus,
+button:focus-visible {
+  outline: 2px solid var(--accent-2);
+  outline-offset: 1px;
+}
+
+input::placeholder {
+  color: #64748f;
 }
 
 .panel h2 {
@@ -52,8 +134,87 @@
   padding: 6px 16px;
 }
 
+.connection-group {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 12px 16px 4px;
+  margin: 0 0 16px;
+}
+
+.connection-group legend {
+  font-weight: 600;
+  color: var(--text-h);
+  padding: 0 4px;
+}
+
+.form-row {
+  display: flex;
+  gap: 12px;
+  max-width: 420px;
+}
+
+.form-row .form-field {
+  flex: 1;
+  min-width: 0;
+}
+
+.connection-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.connection-actions .spacer {
+  flex: 1;
+}
+
+.success-message {
+  color: #6ee7b7;
+  font-weight: 600;
+  margin-top: 12px;
+}
+
+.saved-connections {
+  margin-bottom: 20px;
+}
+
+.saved-connection-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.saved-connection {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 8px 12px;
+  margin-bottom: 8px;
+}
+
+.saved-connection-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.saved-connection-actions {
+  display: flex;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.saved-connection-actions button {
+  font: inherit;
+  padding: 4px 12px;
+}
+
 .error-message {
-  color: #b00020;
+  color: #fda4af;
   margin-top: 12px;
 }
 
@@ -139,7 +300,7 @@
 
 .tab-list [role='tab'][aria-selected='true'] {
   border-color: var(--border);
-  background: var(--bg);
+  background: var(--accent-bg);
   margin-bottom: -1px;
 }
 
@@ -152,7 +313,10 @@
 }
 
 .warning-message {
-  border-left: 3px solid #b36b00;
+  border-left: 3px solid #f59e0b;
+  background: rgba(245, 158, 11, 0.08);
+  color: #fcd9a0;
+  border-radius: 0 8px 8px 0;
   padding: 8px 12px;
   margin: 0 0 16px;
 }

@@ -143,6 +143,33 @@ export function createConnectionRouter({ connect, sessions }: ConnectionRouterOp
     }
   });
 
+  /**
+   * Tests a connection without opening a session: it proves the settings can
+   * reach the database, then closes. The active session (if any) is untouched,
+   * so drafting a new connection cannot drop the one in use.
+   */
+  router.post('/connect/test', async (req, res) => {
+    const parsed = validateConnection(req.body);
+    if (!parsed.ok) {
+      res.status(400).json({ error: parsed.error });
+      return;
+    }
+
+    let db: MendixDb | undefined;
+    try {
+      db = await connect(parsed.config);
+      await db.query('SELECT 1');
+      await db.close();
+      res.json({ ok: true });
+    } catch {
+      // Same generic refusal as /connect: driver errors can name the host/user.
+      if (db !== undefined) {
+        await db.close().catch(() => undefined);
+      }
+      res.status(502).json({ error: 'Could not connect to the database' });
+    }
+  });
+
   router.get('/entities', async (req, res) => {
     const db = connectedDb(req, res, sessions);
     if (db === undefined) {

@@ -2,11 +2,13 @@ import { useEffect, useState } from 'react'
 import { getEntity, type AssociationMeta, type ConnectionRequest } from '../api/client'
 import { BulkImportPanel } from '../components/BulkImportPanel'
 import { ConnectionPanel } from '../components/ConnectionPanel'
+import { ConnectionSidebar } from '../components/ConnectionSidebar'
 import { InsertPanel } from '../components/InsertPanel'
 import { PatchPanel } from '../components/PatchPanel'
 import { PatchSqlPanel } from '../components/PatchSqlPanel'
 import { RowsEditor } from '../components/RowsEditor'
 import type { AttributeMeta, RowDraft } from '../types'
+import type { ApplyConnectionRequest, SavedConnection } from '../connectionForm'
 
 /** One error as text, whatever was thrown. */
 function errorMessage(error: unknown): string {
@@ -27,6 +29,10 @@ export function HomePage() {
   const [rows, setRows] = useState<RowDraft[]>([])
   const [systemUserId, setSystemUserId] = useState('')
   const [detailError, setDetailError] = useState('')
+  // Saved connections live here so the sidebar shares them with the form.
+  // In-memory only: credentials never leave the page session.
+  const [savedConnections, setSavedConnections] = useState<SavedConnection[]>([])
+  const [applyRequest, setApplyRequest] = useState<ApplyConnectionRequest | null>(null)
 
   // The selected entity's detail is read whenever the selection changes; a
   // late answer for a previous entity is dropped instead of applied.
@@ -73,13 +79,38 @@ export function HomePage() {
     setDetailError('')
   }
 
+  function handleUseSaved(entry: SavedConnection) {
+    setApplyRequest({ value: entry.value, name: entry.name, nonce: Date.now(), connect: false })
+  }
+
+  function handleConnectSaved(entry: SavedConnection) {
+    setApplyRequest({ value: entry.value, name: entry.name, nonce: Date.now(), connect: true })
+  }
+
+  function handleRemoveSaved(name: string) {
+    setSavedConnections((current) => current.filter((entry) => entry.name !== name))
+  }
+
   return (
-    <main className="home-page">
-      <header className="page-header">
-        <h1>insertmendix</h1>
-        <p>Connect to a Mendix database and pick an entity to work with.</p>
-      </header>
-      <ConnectionPanel onConnected={handleConnected} onEntitySelected={handleEntitySelected} />
+    <div className="home-layout">
+      <ConnectionSidebar
+        savedConnections={savedConnections}
+        onUse={handleUseSaved}
+        onConnectNow={handleConnectSaved}
+        onRemove={handleRemoveSaved}
+      />
+      <main className="home-page">
+        <header className="page-header">
+          <h1>insertmendix</h1>
+          <p>Connect to a Mendix database and pick an entity to work with.</p>
+        </header>
+        <ConnectionPanel
+          onConnected={handleConnected}
+          onEntitySelected={handleEntitySelected}
+          savedConnections={savedConnections}
+          onSavedConnectionsChange={setSavedConnections}
+          applyRequest={applyRequest}
+        />
 
       {databaseName !== '' && <PatchSqlPanel databaseName={databaseName} />}
 
@@ -113,8 +144,9 @@ export function HomePage() {
             systemUserId={systemUserId}
           />
           <PatchPanel entity={selectedEntity} databaseName={databaseName} />
-        </>
-      )}
-    </main>
+          </>
+        )}
+      </main>
+    </div>
   )
 }
