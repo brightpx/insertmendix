@@ -28,24 +28,26 @@ function SampleRows({ preview }: { preview: BulkPreview }) {
   const columns = preview.mappedColumns
   if (columns.length === 0 || preview.sampleRows.length === 0) return null
   return (
-    <table className="patch-preview">
-      <thead>
-        <tr>
-          {columns.map((column) => (
-            <th key={column}>{column}</th>
-          ))}
-        </tr>
-      </thead>
-      <tbody>
-        {preview.sampleRows.map((row, index) => (
-          <tr key={index}>
+    <div className="table-scroll">
+      <table className="patch-preview">
+        <thead>
+          <tr>
             {columns.map((column) => (
-              <td key={column}>{row[column] ?? ''}</td>
+              <th key={column}>{column}</th>
             ))}
           </tr>
-        ))}
-      </tbody>
-    </table>
+        </thead>
+        <tbody>
+          {preview.sampleRows.map((row, index) => (
+            <tr key={index}>
+              {columns.map((column) => (
+                <td key={column}>{row[column] ?? ''}</td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
   )
 }
 

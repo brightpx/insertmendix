@@ -367,10 +367,28 @@ input::placeholder {
   overflow-wrap: anywhere;
 }
 
+.table-scroll {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
+}
+
 .rows-table,
 .patch-preview {
   border-collapse: collapse;
+}
+
+.patch-preview {
   width: 100%;
+}
+
+.rows-table {
+  width: max-content;
+  min-width: 100%;
+}
+
+.rows-table th {
+  white-space: nowrap;
 }
 
 .rows-table th,

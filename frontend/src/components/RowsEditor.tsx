@@ -181,8 +181,9 @@ export function RowsEditor({
         <p className="rows-hint">Select an entity to edit its rows.</p>
       ) : (
         <>
-          <table className="rows-table">
-            <thead>
+          <div className="table-scroll">
+            <table className="rows-table">
+              <thead>
               <tr>
                 {attributes.map((attribute) => (
                   <th key={attribute.name} scope="col">
@@ -236,8 +237,9 @@ export function RowsEditor({
                   </td>
                 </tr>
               ))}
-            </tbody>
-          </table>
+              </tbody>
+            </table>
+          </div>
 
           {junctionAssociations.length > 0 && (
             <p className="rows-hint">
