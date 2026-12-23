@@ -1,5 +1,5 @@
 import express, { type Response, type Router } from 'express';
-import { bulkImport, previewBulkImport } from '../bulk/sqlBulkImport';
+import { bulkImport, bulkTemplate, previewBulkImport } from '../bulk/sqlBulkImport';
 import { InsertRequestError } from '../insert/directInsert';
 import { connectedDb } from './connectionRoutes';
 import { parseObjectId, type Checked } from './insertRoutes';
@@ -7,6 +7,18 @@ import type { SessionStore } from './sessionStore';
 
 export interface BulkRouterOptions {
   sessions: SessionStore;
+}
+
+/** Reads the entity name from a request body. */
+function readEntity(body: unknown): Checked<{ entity: string }> {
+  if (typeof body !== 'object' || body === null || Array.isArray(body)) {
+    return { ok: false, error: 'body must be a JSON object' };
+  }
+  const { entity } = body as Record<string, unknown>;
+  if (typeof entity !== 'string' || entity === '') {
+    return { ok: false, error: 'entity is required' };
+  }
+  return { ok: true, value: { entity } };
 }
 
 /** Reads the entity and SQL text both bulk endpoints need. */
@@ -43,6 +55,23 @@ function respondError(res: Response, error: unknown, fallback: string): void {
  */
 export function createBulkRouter({ sessions }: BulkRouterOptions): Router {
   const router = express.Router();
+
+  router.post('/bulk/template', async (req, res) => {
+    const db = connectedDb(req, res, sessions);
+    if (db === undefined) {
+      return;
+    }
+    const parsed = readEntity(req.body);
+    if (!parsed.ok) {
+      res.status(400).json({ error: parsed.error });
+      return;
+    }
+    try {
+      res.json(await bulkTemplate(db, parsed.value.entity));
+    } catch (error) {
+      respondError(res, error, 'Could not read from the database');
+    }
+  });
 
   router.post('/bulk/preview', async (req, res) => {
     const db = connectedDb(req, res, sessions);

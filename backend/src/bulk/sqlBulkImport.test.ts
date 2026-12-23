@@ -1,0 +1,91 @@
+import request from 'supertest';
+import { describe, expect, it } from 'vitest';
+import { createApp } from '../app';
+import { fakeMendixDb, type FakeMendixDb, type SqlPattern } from '../db/fakeMendixDb';
+import { bulkTemplate } from './sqlBulkImport';
+
+const header = { 'x-session-id': 'session-1' };
+
+const connection = {
+  dialect: 'sqlserver',
+  host: 'localhost',
+  port: 1433,
+  database: 'mendix',
+  user: 'mx',
+  password: 'secret',
+};
+
+function customerFake(): FakeMendixDb {
+  return fakeMendixDb(
+    new Map<SqlPattern, unknown[]>([
+      [/FROM mendixsystem\$entity\b/, [{ table_name: 'customer' }]],
+      [
+        /FROM mendixsystem\$attribute/,
+        [
+          { attribute_name: 'Name', column_name: 'name', type: 30, length: 100, is_auto_number: false },
+          { attribute_name: 'CreatedDate', column_name: 'createddate', type: 60, length: 0, is_auto_number: false },
+          { attribute_name: 'AutoNum', column_name: 'autonum', type: 10, length: 0, is_auto_number: true },
+          { attribute_name: 'Photo', column_name: 'photo', type: 40, length: 0, is_auto_number: false },
+        ],
+      ],
+      [/FROM information_schema\.columns/, [
+        { column_name: 'name', data_type: 'nvarchar' },
+        { column_name: 'createddate', data_type: 'datetime2' },
+        { column_name: 'autonum', data_type: 'int' },
+        { column_name: 'photo', data_type: 'varbinary' },
+        { column_name: 'parent_id', data_type: 'bigint' },
+      ]],
+      [
+        /FROM mendixsystem\$association/,
+        [
+          {
+            association_name: 'Child_Parent',
+            table_name: 'customer',
+            parent_column_name: 'id',
+            child_column_name: 'parent_id',
+            storage_format: 1,
+            entity_table: 'customer',
+          },
+        ],
+      ],
+      [/FROM mendixsystem\$entityidentifier/, [{ short_id: '95', object_sequence: '10' }]],
+      [/INSERT INTO/, []],
+    ]),
+    'sqlserver',
+    { database: 'mendix' },
+  );
+}
+
+describe('bulkTemplate', () => {
+  it('lists only writable columns and leaves id/managed/auto/binary columns out', async () => {
+    const template = await bulkTemplate(customerFake(), 'MyModule.Customer');
+
+    expect(template.entity).toBe('MyModule.Customer');
+    expect(template.table).toBe('customer');
+    expect(template.filename).toBe('MyModule.Customer_template.sql');
+    expect(template.sql).toContain(
+      'INSERT INTO [customer]\n    ([name], [parent_id])\nVALUES\n    (NULL, NULL);',
+    );
+    expect(template.sql).not.toContain('[createddate]');
+    expect(template.sql).not.toContain('[autonum]');
+    expect(template.sql).not.toContain('[photo]');
+    expect(template.sql).not.toContain('[id]');
+  });
+
+  it('serves the template for the selected entity', async () => {
+    const db = customerFake();
+    const app = createApp({ connect: async () => db });
+    await request(app).post('/api/connect').set(header).send(connection);
+
+    const res = await request(app)
+      .post('/api/bulk/template')
+      .set(header)
+      .send({ entity: 'MyModule.Customer' });
+
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual(expect.objectContaining({
+      filename: 'MyModule.Customer_template.sql',
+      sql: expect.stringContaining('INSERT INTO [customer]'),
+    }));
+  });
+});

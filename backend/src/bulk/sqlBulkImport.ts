@@ -2,7 +2,7 @@ import type { MendixDb } from '../db/MendixDb';
 import { directInsert, InsertRequestError, type RowValues } from '../insert/directInsert';
 import { entityDetail } from '../metadata/metadata';
 import { parseInsert, splitStatements, type Token, type ValueToken } from '../patch/sqlPatcher';
-import { placeholder } from '../sql/dialect';
+import { placeholder, quoteIdent } from '../sql/dialect';
 
 /**
  * Bulk import from an uploaded `.sql` file of INSERT statements.
@@ -224,6 +224,77 @@ export async function previewBulkImport(
   sql: string,
 ): Promise<BulkPreview> {
   return (await planBulkImport(db, entity, sql)).preview;
+}
+
+/** A downloadable `.sql` template for the selected entity's table. */
+export interface BulkTemplate {
+  entity: string;
+  table: string;
+  filename: string;
+  sql: string;
+}
+
+const BINARY_SQL_TYPES = new Set(['binary', 'varbinary', 'image', 'bytea']);
+
+/**
+ * Builds a ready-to-fill INSERT template for the selected entity: every
+ * writable column (attributes and column-storage associations), leaving out
+ * `id`, Mendix-managed columns, AutoNumber values (which the sequence assigns)
+ * and binary columns the import cannot write. The row values start as NULL;
+ * the file can be filled in and uploaded straight back to Bulk import.
+ */
+export async function bulkTemplate(db: MendixDb, entity: string): Promise<BulkTemplate> {
+  const table = await readTargetTable(db, entity);
+  const detail = await entityDetail(db, entity);
+
+  const columns: string[] = [];
+  const seen = new Set<string>();
+  const addColumn = (column: string) => {
+    const key = column.toLowerCase();
+    if (seen.has(key)) return;
+    seen.add(key);
+    columns.push(column);
+  };
+
+  for (const attribute of detail.attributes) {
+    if (attribute.autoNumber) continue;
+    if (attribute.sqlType === '' || BINARY_SQL_TYPES.has(attribute.sqlType.toLowerCase())) continue;
+    if (
+      MANAGED_COLUMNS.has(attribute.name.toLowerCase()) ||
+      MANAGED_COLUMNS.has(attribute.column.toLowerCase())
+    ) {
+      continue;
+    }
+    addColumn(attribute.column);
+  }
+  for (const association of detail.associations) {
+    if (association.storage === 1 && association.column !== '') {
+      addColumn(association.column);
+    }
+  }
+
+  if (columns.length === 0) {
+    throw new InsertRequestError(`Entity "${entity}" has no writable columns to template`);
+  }
+
+  const dialect = db.dialect;
+  const tableSql = quoteIdent(dialect, table);
+  const columnList = columns.map((column) => quoteIdent(dialect, column)).join(', ');
+  const nullValues = columns.map(() => 'NULL').join(', ');
+  const sql = [
+    '-- insertmendix bulk import template',
+    `-- Entity: ${entity} (table ${table})`,
+    '-- Replace each NULL with a value, or add more rows to the VALUES list.',
+    "-- Write a single quote inside a text value as '' (two single quotes).",
+    '-- id and Mendix-managed columns are generated on import and are not listed.',
+    `INSERT INTO ${tableSql}`,
+    `    (${columnList})`,
+    'VALUES',
+    `    (${nullValues});`,
+    '',
+  ].join('\n');
+  const filename = `${entity.replace(/[^A-Za-z0-9_.-]/g, '_')}_template.sql`;
+  return { entity, table, filename, sql };
 }
 
 /** What a completed bulk import wrote. */

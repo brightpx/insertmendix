@@ -1,5 +1,6 @@
 import { useId, useState } from 'react'
 import {
+  bulkTemplate,
   importBulkSql,
   previewBulkImport,
   type BulkImportResult,
@@ -71,12 +72,31 @@ export function BulkImportPanel({ entity, databaseName, systemUserId: systemUser
   const [sourceSql, setSourceSql] = useState('')
   const [preview, setPreview] = useState<BulkPreview | null>(null)
   const [previewing, setPreviewing] = useState(false)
+  const [templateLoading, setTemplateLoading] = useState(false)
   const [error, setError] = useState('')
   const [systemUserIdEdit, setSystemUserIdEdit] = useState<string | null>(null)
   const systemUserId = systemUserIdEdit ?? systemUserIdProp ?? ''
   const [confirmName, setConfirmName] = useState('')
   const [executing, setExecuting] = useState(false)
   const [result, setResult] = useState<BulkImportResult | null>(null)
+
+  async function handleTemplate() {
+    setTemplateLoading(true)
+    setError('')
+    try {
+      const template = await bulkTemplate(entity)
+      const link = document.createElement('a')
+      link.href = `data:text/plain;charset=utf-8,${encodeURIComponent(template.sql)}`
+      link.download = template.filename
+      document.body.appendChild(link)
+      link.click()
+      link.remove()
+    } catch (templateError) {
+      setError(errorMessage(templateError))
+    } finally {
+      setTemplateLoading(false)
+    }
+  }
 
   async function handleFile(event: React.ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0]
@@ -127,6 +147,15 @@ export function BulkImportPanel({ entity, databaseName, systemUserId: systemUser
         that table with fresh Mendix ids - an <code>id</code> column in the file (missing or from
         a previous system) is dropped and regenerated. INSERTs for other tables are skipped.
       </p>
+
+      <div className="bulk-template-row">
+        <button type="button" onClick={handleTemplate} disabled={templateLoading}>
+          {templateLoading ? 'Building template...' : 'Export SQL template'}
+        </button>
+        <span className="insert-hint">
+          Download a ready-to-fill INSERT template for {entity}.
+        </span>
+      </div>
 
       <div className="form-field">
         <label htmlFor={fileFieldId}>SQL file</label>

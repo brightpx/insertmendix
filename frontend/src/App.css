@@ -519,9 +519,22 @@ input::placeholder {
 
 .insert-panel button,
 .patch-panel button,
-.patch-sql-panel button {
+.patch-sql-panel button,
+.bulk-import-panel button {
   font: inherit;
   padding: 6px 16px;
+}
+
+.bulk-template-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+}
+
+.bulk-template-row .insert-hint {
+  margin: 0;
 }
 
 .patch-sql-panel h3 {
