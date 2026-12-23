@@ -1,4 +1,5 @@
-import { useId } from 'react'
+import { useId, useState } from 'react'
+import type { EntitySummary } from '../api/client'
 import { savedSummary, type SavedConnection } from '../connectionForm'
 
 export interface ConnectionSidebarProps {
@@ -6,6 +7,10 @@ export interface ConnectionSidebarProps {
   savedConnections: SavedConnection[]
   /** Name of the connection the session is currently opened with, if any. */
   activeName?: string
+  /** Entities (tables) of the connected database; empty before connecting. */
+  entities: EntitySummary[]
+  /** The entity currently selected to work with. */
+  selectedEntity: string
   /** Open the add-connection form in the middle column. */
   onAddConnection: () => void
   /** Load one into the connection form for editing. */
@@ -14,23 +19,41 @@ export interface ConnectionSidebarProps {
   onConnectNow: (entry: SavedConnection) => void
   /** Forget one saved connection. */
   onRemove: (name: string) => void
+  /** Pick the table to work with from the list. */
+  onSelectEntity: (entityName: string) => void
 }
 
 /**
- * The left sidebar: the way to add a connection, plus every connection saved
- * this session, ready to reuse - loaded into the form, connected with
- * directly, or removed. The active connection is marked. Passwords are never
- * shown here, and nothing is persisted beyond the page session.
+ * The left sidebar: the way to add a connection, every connection saved this
+ * session, and the tables of the connected database as a searchable list -
+ * clicking one selects it for the rows editor instead of a dropdown in the
+ * page. Passwords are never shown here.
  */
 export function ConnectionSidebar({
   savedConnections,
   activeName,
+  entities,
+  selectedEntity,
   onAddConnection,
   onEdit,
   onConnectNow,
   onRemove,
+  onSelectEntity,
 }: ConnectionSidebarProps) {
   const headingId = useId()
+  const tablesHeadingId = useId()
+  const searchId = useId()
+  const [search, setSearch] = useState('')
+
+  const query = search.trim().toLowerCase()
+  const visibleEntities =
+    query === ''
+      ? entities
+      : entities.filter(
+          (entity) =>
+            entity.entityName.toLowerCase().includes(query) ||
+            entity.tableName.toLowerCase().includes(query),
+        )
 
   return (
     <aside className="panel sidebar" aria-labelledby={headingId}>
@@ -73,6 +96,56 @@ export function ConnectionSidebar({
             </li>
           ))}
         </ul>
+      )}
+
+      <h2 id={tablesHeadingId} className="sidebar-tables-heading">
+        Tables
+      </h2>
+      {entities.length === 0 ? (
+        <p className="insert-hint">Connect to a database to list its tables.</p>
+      ) : (
+        <>
+          <div className="table-search">
+            <label htmlFor={searchId} className="visually-hidden">
+              Search tables
+            </label>
+            <input
+              id={searchId}
+              type="search"
+              value={search}
+              placeholder={`Search ${entities.length} tables...`}
+              onChange={(event) => setSearch(event.target.value)}
+            />
+          </div>
+          {visibleEntities.length === 0 ? (
+            <p className="insert-hint">No tables match “{search.trim()}”.</p>
+          ) : (
+            <ul className="table-list" aria-labelledby={tablesHeadingId}>
+              {visibleEntities.map((entity) => {
+                const selected = entity.entityName === selectedEntity
+                const label = entity.specialization
+                  ? `${entity.entityName} (specialization - not supported yet)`
+                  : entity.entityName
+                return (
+                  <li key={entity.entityName}>
+                    <button
+                      type="button"
+                      className={selected ? 'table-item is-selected' : 'table-item'}
+                      data-entity={entity.entityName}
+                      title={label}
+                      aria-pressed={selected}
+                      disabled={entity.specialization}
+                      onClick={() => onSelectEntity(entity.entityName)}
+                    >
+                      <span className="table-item-name">{entity.entityName}</span>
+                      <span className="table-item-table">{entity.tableName}</span>
+                    </button>
+                  </li>
+                )
+              })}
+            </ul>
+          )}
+        </>
       )}
     </aside>
   )

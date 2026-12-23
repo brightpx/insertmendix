@@ -1,5 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
-import { getEntity, type AssociationMeta, type ConnectionRequest } from '../api/client'
+import {
+  getEntity,
+  type AssociationMeta,
+  type ConnectionRequest,
+  type EntitySummary,
+} from '../api/client'
 import { BulkImportPanel } from '../components/BulkImportPanel'
 import { ConnectionPanel } from '../components/ConnectionPanel'
 import { ConnectionSidebar } from '../components/ConnectionSidebar'
@@ -66,6 +71,9 @@ export function HomePage() {
   const [rows, setRows] = useState<RowDraft[]>([])
   const [systemUserId, setSystemUserId] = useState('')
   const [detailError, setDetailError] = useState('')
+  // The connected database's entities, listed in the sidebar's searchable
+  // table list; one is selected at a time to drive the rows editor.
+  const [entities, setEntities] = useState<EntitySummary[]>([])
   // Saved connections live here so the sidebar shares them with the form,
   // and persist on this machine so they survive a reload. A connection is
   // saved automatically after a successful test or connect; Delete removes
@@ -82,11 +90,10 @@ export function HomePage() {
       // Storage full or unavailable: the in-memory list still works.
     }
   }, [savedConnections])
-  // The add-connection form shows until a connection succeeds; the sidebar's
-  // Add button brings it back to add or switch connections.
-  const [addingConnection, setAddingConnection] = useState(false)
+  // The connection popup opens on load; connecting closes it, Cancel/Esc/
+  // backdrop closes it, and the sidebar's Add button opens it again.
+  const [connectionOpen, setConnectionOpen] = useState(true)
   const [activeConnectionName, setActiveConnectionName] = useState('')
-  const showConnectionForm = addingConnection || databaseName === ''
 
   // The selected entity's detail is read whenever the selection changes; a
   // late answer for a previous entity is dropped instead of applied.
@@ -119,7 +126,7 @@ export function HomePage() {
     setDatabaseName(connection.database)
     setActiveConnectionName(name ?? '')
     setEditingName('')
-    setAddingConnection(false)
+    setConnectionOpen(false)
     setSelectedEntity('')
     setAttributes([])
     setAssociations([])
@@ -144,13 +151,13 @@ export function HomePage() {
 
   function handleAddConnection() {
     setEditingName('')
-    setAddingConnection(true)
+    setConnectionOpen(true)
     setApplyRequest({ value: emptyConnection(), name: '', nonce: nextNonce(), connect: false })
   }
 
   function handleEditSaved(entry: SavedConnection) {
     setEditingName(entry.name)
-    setAddingConnection(true)
+    setConnectionOpen(true)
     setApplyRequest({ value: entry.value, name: entry.name, nonce: nextNonce(), connect: false })
   }
 
@@ -169,7 +176,7 @@ export function HomePage() {
 
   function handleCancelAdd() {
     setEditingName('')
-    setAddingConnection(false)
+    setConnectionOpen(false)
   }
 
   function handleRemoveSaved(name: string) {
@@ -184,10 +191,13 @@ export function HomePage() {
       <ConnectionSidebar
         savedConnections={savedConnections}
         activeName={activeConnectionName}
+        entities={entities}
+        selectedEntity={selectedEntity}
         onAddConnection={handleAddConnection}
         onEdit={handleEditSaved}
         onConnectNow={handleConnectSaved}
         onRemove={handleRemoveSaved}
+        onSelectEntity={handleEntitySelected}
       />
       <main className="home-page">
         <header className="page-header">
@@ -197,8 +207,8 @@ export function HomePage() {
         <ConnectionPanel
           onConnected={handleConnected}
           onEntitySelected={handleEntitySelected}
-          showForm={showConnectionForm}
-          connectedDatabase={databaseName}
+          onEntitiesChange={setEntities}
+          showForm={connectionOpen}
           onCancelAdd={handleCancelAdd}
           asModal
           savedConnections={savedConnections}

@@ -110,7 +110,8 @@ describe('HomePage', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Add row' }))
     expect(screen.getByLabelText('Name row 1')).toBeInTheDocument()
 
-    fireEvent.change(screen.getByLabelText('Entity'), { target: { value: 'MyModule.Order' } })
+    // The tables live in the sidebar: clicking one selects it.
+    fireEvent.click(screen.getByRole('button', { name: /MyModule\.Order/ }))
 
     expect(await screen.findByRole('columnheader', { name: 'Total' })).toBeInTheDocument()
     expect(screen.queryByLabelText('Name row 1')).not.toBeInTheDocument()
@@ -218,5 +219,54 @@ describe('HomePage', () => {
     await screen.findByRole('status')
     expect(storedConnections().map((entry) => entry.name)).toEqual(['mxloan'])
     expect(screen.getByRole('button', { name: 'Edit' })).toBeInTheDocument()
+  })
+
+  it('lists all tables in the sidebar with a search box and selects by clicking', async () => {
+    mockFetch({
+      '/api/connect': () => ({ ok: true, entities: [customer, order] }),
+      '/api/entities/MyModule.Customer': () => customerDetail,
+      '/api/entities/MyModule.Order': () => orderDetail,
+    })
+    render(<HomePage />)
+    fillConnectionForm()
+    fireEvent.click(screen.getByRole('button', { name: 'Connect' }))
+    await screen.findByRole('columnheader', { name: 'Name' })
+
+    // Every table is listed in the sidebar; the selected one is marked.
+    expect(screen.getByRole('button', { name: /MyModule\.Customer/ })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+    expect(screen.getByRole('button', { name: /MyModule\.Order/ })).toBeInTheDocument()
+    // No entity dropdown in the main page anymore.
+    expect(screen.queryByLabelText('Entity')).not.toBeInTheDocument()
+
+    fireEvent.change(screen.getByLabelText('Search tables'), { target: { value: 'ord' } })
+    expect(screen.queryByRole('button', { name: /MyModule\.Customer/ })).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: /MyModule\.Order/ }))
+    expect(await screen.findByRole('columnheader', { name: 'Total' })).toBeInTheDocument()
+  })
+
+  it('closes the connection popup with Cancel, the close button, backdrop and Escape', () => {
+    render(<HomePage />)
+    const heading = () => screen.queryByRole('heading', { name: 'Add connection' })
+    expect(heading()).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(heading()).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: '+ Add connection' }))
+    expect(heading()).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Close connection popup' }))
+    expect(heading()).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: '+ Add connection' }))
+    fireEvent.click(document.querySelector('.connection-backdrop')!)
+    expect(heading()).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: '+ Add connection' }))
+    fireEvent.keyDown(window, { key: 'Escape' })
+    expect(heading()).not.toBeInTheDocument()
   })
 })

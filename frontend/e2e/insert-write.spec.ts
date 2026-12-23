@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto'
+﻿import { randomUUID } from 'node:crypto'
 import { expect, test, type APIRequestContext } from '@playwright/test'
 import { connectThroughUi, connection, hasConnection } from './helpers'
 
@@ -66,14 +66,13 @@ test('inserts one row directly and deletes it again', async ({ page, request }) 
     'Set E2E_ALLOW_WRITE=1 to allow the direct-insert write test',
   )
 
-  const entitySelect = await connectThroughUi(page)
-  const entity = await entitySelect.inputValue()
+  const entity = await connectThroughUi(page)
 
   await page.getByRole('button', { name: 'Add row', exact: true }).click()
   await page.getByLabel('System user id').fill('1')
   await page.getByLabel('Confirm database name').fill(connection.database)
 
-  const execute = page.getByRole('button', { name: 'Execute' })
+  const execute = page.getByRole('button', { name: 'Execute', exact: true })
   await expect(execute).toBeEnabled()
 
   let insertedId: string | undefined
@@ -90,3 +89,4 @@ test('inserts one row directly and deletes it again', async ({ page, request }) 
     }
   }
 })
+

@@ -26,9 +26,9 @@ export const hasConnection =
 /**
  * Opens the app, fills the connection form with the `.env` values, connects,
  * and waits until the catalog and the first entity's rows editor are ready.
- * Returns the entity picker so a test can read the auto-selected entity.
+ * Returns the auto-selected entity's name from the sidebar's table list.
  */
-export async function connectThroughUi(page: Page) {
+export async function connectThroughUi(page: Page): Promise<string> {
   await page.goto('/')
   await page.getByLabel('Dialect', { exact: true }).selectOption('sqlserver')
   await page.getByLabel('Host', { exact: true }).fill(connection.host)
@@ -38,14 +38,12 @@ export async function connectThroughUi(page: Page) {
   await page.getByLabel('Password', { exact: true }).fill(connection.password)
   await page.getByRole('button', { name: 'Connect', exact: true }).click()
 
-  // The picker only renders after the backend has opened the database, and
-  // the rows editor only after the auto-selected entity's detail is loaded.
-  const entitySelect = page.getByLabel('Entity')
-  await expect(entitySelect).toBeVisible()
-  // The autocomplete suggestions live in the input's datalist, not under it.
-  await expect(page.locator('datalist option').first()).toBeAttached()
+  // The sidebar table list appears after the backend opened the database, and
+  // the rows editor after the auto-selected entity's detail is loaded.
+  const selectedTable = page.locator('.table-list button.is-selected')
+  await expect(selectedTable).toBeVisible()
   await expect(page.getByRole('button', { name: 'Add row', exact: true })).toBeVisible()
-  return entitySelect
+  return (await selectedTable.getAttribute('data-entity')) ?? ''
 }
 
 /**

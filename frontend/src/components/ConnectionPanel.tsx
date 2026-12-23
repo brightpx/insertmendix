@@ -13,7 +13,6 @@ import {
   type SavedConnection,
 } from '../connectionForm'
 import { ConnectionFields } from './ConnectionFields'
-import { EntitySelect } from './EntitySelect'
 
 interface ConnectionPanelProps {
   /**
@@ -21,17 +20,21 @@ interface ConnectionPanelProps {
    * session and the saved name it connected under (when known).
    */
   onConnected?: (connection: ConnectionRequest, name?: string) => void
-  /** Called when the selected entity changes; the empty string when the picker resets. */
+  /** Called when the selected entity changes; the empty string when it resets. */
   onEntitySelected?: (entityName: string) => void
+  /**
+   * Called with the connected database's entities (the sidebar's table list)
+   * after a successful connect, and with an empty list when a new attempt
+   * starts or fails.
+   */
+  onEntitiesChange?: (entities: EntitySummary[]) => void
   /**
    * Whether the add-connection form is shown. The page hides it once a
    * connection is open and shows it again from the sidebar's Add button.
    * Defaults to shown (the standalone form).
    */
   showForm?: boolean
-  /** The connected database's name, shown in the compact connected state. */
-  connectedDatabase?: string
-  /** Cancel was pressed while adding: the page may hide the form again. */
+  /** Cancel/close was pressed: the page hides the popup. */
   onCancelAdd?: () => void
   /**
    * Render the form as a centered popup over a backdrop (the page mode).
@@ -71,8 +74,8 @@ function savedName(name: string, value: ConnectionFormValue): string {
 export function ConnectionPanel({
   onConnected,
   onEntitySelected,
+  onEntitiesChange,
   showForm = true,
-  connectedDatabase,
   onCancelAdd,
   asModal = false,
   savedConnections,
@@ -88,8 +91,6 @@ export function ConnectionPanel({
   const [internalSaved, setInternalSaved] = useState<SavedConnection[]>([])
   const saved = savedConnections ?? internalSaved
   const appliedNonce = useRef(0)
-  const [entities, setEntities] = useState<EntitySummary[]>([])
-  const [selectedEntity, setSelectedEntity] = useState('')
   const [error, setError] = useState('')
   const [testResult, setTestResult] = useState('')
   const [connecting, setConnecting] = useState(false)
@@ -101,31 +102,26 @@ export function ConnectionPanel({
     setTestResult('')
   }
 
-  function selectEntity(entityName: string) {
-    setSelectedEntity(entityName)
-    onEntitySelected?.(entityName)
-  }
-
   function errorText(error: unknown): string {
     return error instanceof Error ? error.message : String(error)
   }
 
-  /** Opens the session for one set of settings and shows its entities. */
+  /** Opens the session for one set of settings and hands its entities to the sidebar. */
   async function openConnection(value: ConnectionFormValue, label?: string): Promise<boolean> {
     setConnecting(true)
     setError('')
     setTestResult('')
-    setEntities([])
+    onEntitiesChange?.([])
     // A connect attempt starts over: whatever was picked before is gone.
-    selectEntity('')
+    onEntitySelected?.('')
     try {
       const request = toConnectionRequest(value)
       const connected = await connect(request)
-      setEntities(connected)
+      onEntitiesChange?.(connected)
       onConnected?.(request, label)
       const firstSelectable = connected.find((entity) => !entity.specialization)
       if (firstSelectable !== undefined) {
-        selectEntity(firstSelectable.entityName)
+        onEntitySelected?.(firstSelectable.entityName)
       }
       return true
     } catch (connectError) {
@@ -181,6 +177,18 @@ export function ConnectionPanel({
     onCancelAdd?.()
   }
 
+  // Escape closes the popup, like any dialog.
+  useEffect(() => {
+    if (!asModal) return
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') handleCancel()
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+    // handleCancel only touches stable setters and the optional callback.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [asModal])
+
   // A sidebar click loads the saved settings into this form (and connects
   // when asked). The nonce guard keeps one click from applying twice.
   useEffect(() => {
@@ -201,24 +209,15 @@ export function ConnectionPanel({
 
   const busy = connecting || testing
 
-  // Connected and not adding: no connection card in the page at all - only
-  // the entity picker stays, so the work can continue. The form lives in a
-  // popup the sidebar's Add button opens.
+  // Connected and not adding: nothing of the connection card stays in the
+  // page. The tables live in the sidebar and the form in a popup the sidebar's
+  // Add button opens.
   if (!showForm) {
-    return (
-      <>
-        {error !== '' && (
-          <p className="error-message" role="alert">
-            {error}
-          </p>
-        )}
-        {entities.length > 0 && (
-          <div className="entity-picker">
-            <EntitySelect entities={entities} value={selectedEntity} onChange={selectEntity} />
-          </div>
-        )}
-      </>
-    )
+    return error !== '' ? (
+      <p className="error-message" role="alert">
+        {error}
+      </p>
+    ) : null
   }
 
   const panel = (
@@ -228,6 +227,16 @@ export function ConnectionPanel({
       }
       aria-labelledby={headingId}
     >
+      {asModal && (
+        <button
+          type="button"
+          className="modal-close"
+          aria-label="Close connection popup"
+          onClick={handleCancel}
+        >
+          ×
+        </button>
+      )}
       <h2 id={headingId}>Connection</h2>
       <h3>Add connection</h3>
       <form className="connection-form" onSubmit={handleSubmit}>
@@ -267,10 +276,6 @@ export function ConnectionPanel({
           {error}
         </p>
       )}
-
-      {entities.length > 0 && (
-        <EntitySelect entities={entities} value={selectedEntity} onChange={selectEntity} />
-      )}
     </section>
   )
 
@@ -280,10 +285,7 @@ export function ConnectionPanel({
 
   return (
     <>
-      <div
-        className="connection-backdrop"
-        onClick={connectedDatabase ? handleCancel : undefined}
-      />
+      <div className="connection-backdrop" onClick={handleCancel} />
       {panel}
     </>
   )

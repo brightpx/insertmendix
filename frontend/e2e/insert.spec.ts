@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+﻿import { expect, test } from '@playwright/test'
 import {
   addRowsAndEditCell,
   connectThroughUi,
@@ -29,7 +29,7 @@ test.describe('insert flows', () => {
     await expect(preview).toContainText('INSERT INTO')
 
     await page.getByLabel('System user id').fill('1')
-    const execute = page.getByRole('button', { name: 'Execute' })
+    const execute = page.getByRole('button', { name: 'Execute', exact: true })
     const confirm = page.getByLabel('Confirm database name')
     await expect(execute).toBeDisabled()
 
@@ -44,8 +44,7 @@ test.describe('insert flows', () => {
   test('stages rows and shows the mxcli import script', async ({ page }) => {
     test.skip(!hasConnection, 'Set the SQL Server connection in .env to run the end-to-end tests')
 
-    const entitySelect = await connectThroughUi(page)
-    const entity = await entitySelect.inputValue()
+    const entity = await connectThroughUi(page)
     const attribute = await addRowsAndEditCell(page, 2)
 
     await page.getByRole('tab', { name: 'mxcli' }).click()
@@ -56,13 +55,13 @@ test.describe('insert flows', () => {
     await page.getByLabel('Staging User').fill(connection.user)
     await page.getByLabel('Staging Password').fill(connection.password)
 
-    await page.getByRole('button', { name: 'Stage rows' }).click()
+    await page.getByRole('button', { name: 'Stage rows', exact: true }).click()
     await expect(page.getByText(/Staged 2 rows in staging_/)).toBeVisible()
 
     // The script only needs a target and a project path; generating it never
     // touches the project.
     await page.getByLabel('Project path (.mpr)').fill('e2e-target.mpr')
-    await page.getByRole('button', { name: 'Show script' }).click()
+    await page.getByRole('button', { name: 'Show script', exact: true }).click()
 
     const mdlField = page.getByLabel('Generated MDL')
     await expect(mdlField).toBeVisible()
@@ -85,3 +84,4 @@ test.describe('insert flows', () => {
     expect(mdl.includes('batch 500;')).toBe(true)
   })
 })
+

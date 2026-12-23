@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ConnectionPanel } from './ConnectionPanel'
 
@@ -18,35 +18,32 @@ function fillConnectionForm() {
   fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'secret' } })
 }
 
-/** The entity datalist's options: the autocomplete suggestions. */
-function entityOptions(): HTMLOptionElement[] {
-  return Array.from(document.querySelectorAll<HTMLOptionElement>('datalist option'))
-}
-
 describe('ConnectionPanel', () => {
   afterEach(() => {
     vi.unstubAllGlobals()
   })
 
-  it('posts the connection and shows the returned entity names', async () => {
-    const fetchMock = vi.fn().mockResolvedValue(
-      jsonResponse({
-        ok: true,
-        entities: [
-          { entityName: 'Customer', tableName: 'customer', specialization: false },
-          { entityName: 'Order', tableName: 'order', specialization: false },
-        ],
-      }),
-    )
+  it('posts the connection and hands the entities to the sidebar', async () => {
+    const entities = [
+      { entityName: 'Customer', tableName: 'customer', specialization: false },
+      { entityName: 'Order', tableName: 'order', specialization: false },
+    ]
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse({ ok: true, entities }))
     vi.stubGlobal('fetch', fetchMock)
+    const onEntitiesChange = vi.fn()
+    const onEntitySelected = vi.fn()
 
-    render(<ConnectionPanel />)
+    render(
+      <ConnectionPanel onEntitiesChange={onEntitiesChange} onEntitySelected={onEntitySelected} />,
+    )
     fillConnectionForm()
     fireEvent.click(screen.getByRole('button', { name: 'Connect' }))
 
-    await screen.findByLabelText('Entity')
-    expect(screen.getByLabelText('Entity')).toHaveValue('Customer')
-    expect(entityOptions().map((option) => option.value)).toEqual(['Customer', 'Order'])
+    await waitFor(() => expect(onEntitiesChange).toHaveBeenLastCalledWith(entities))
+    // The first selectable entity is picked automatically.
+    expect(onEntitySelected).toHaveBeenLastCalledWith('Customer')
+    // The entity picker is not rendered inside the form anymore.
+    expect(screen.queryByLabelText('Entity')).not.toBeInTheDocument()
 
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit]
     expect(url).toBe('/api/connect')
@@ -64,6 +61,28 @@ describe('ConnectionPanel', () => {
     expect(localStorage).toHaveLength(0)
   })
 
+  it('skips specialization entities when auto-selecting', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        jsonResponse({
+          ok: true,
+          entities: [
+            { entityName: 'SpecialCustomer', tableName: 'special_customer', specialization: true },
+            { entityName: 'Customer', tableName: 'customer', specialization: false },
+          ],
+        }),
+      ),
+    )
+    const onEntitySelected = vi.fn()
+
+    render(<ConnectionPanel onEntitySelected={onEntitySelected} />)
+    fillConnectionForm()
+    fireEvent.click(screen.getByRole('button', { name: 'Connect' }))
+
+    await waitFor(() => expect(onEntitySelected).toHaveBeenLastCalledWith('Customer'))
+  })
+
   it('shows the server error message when connecting fails', async () => {
     vi.stubGlobal(
       'fetch',
@@ -75,58 +94,6 @@ describe('ConnectionPanel', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Connect' }))
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Could not connect to the database')
-  })
-
-  it('lists specialization entities as disabled with the reason', async () => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn().mockResolvedValue(
-        jsonResponse({
-          ok: true,
-          entities: [
-            { entityName: 'Customer', tableName: 'customer', specialization: false },
-            { entityName: 'SpecialCustomer', tableName: 'special_customer', specialization: true },
-          ],
-        }),
-      ),
-    )
-
-    render(<ConnectionPanel />)
-    fillConnectionForm()
-    fireEvent.click(screen.getByRole('button', { name: 'Connect' }))
-
-    await screen.findByLabelText('Entity')
-    const special = entityOptions().find((option) => option.value === 'SpecialCustomer')
-    expect(special).toBeDefined()
-    expect(special).toBeDisabled()
-    expect(special?.label).toBe('SpecialCustomer (specialization - not supported yet)')
-  })
-
-  it('autocompletes the entity name to the catalog spelling', async () => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn().mockResolvedValue(
-        jsonResponse({
-          ok: true,
-          entities: [
-            { entityName: 'MyModule.Customer', tableName: 'customer', specialization: false },
-            { entityName: 'MyModule.Order', tableName: 'order', specialization: false },
-          ],
-        }),
-      ),
-    )
-
-    render(<ConnectionPanel />)
-    fillConnectionForm()
-    fireEvent.click(screen.getByRole('button', { name: 'Connect' }))
-
-    const input = await screen.findByLabelText('Entity')
-    expect(input).toHaveValue('MyModule.Customer')
-
-    // Typing a complete name in a different case selects its exact spelling.
-    fireEvent.change(input, { target: { value: 'mymodule.order' } })
-    fireEvent.blur(input)
-    expect(input).toHaveValue('MyModule.Order')
   })
 
   it('test connection calls the test endpoint and reports success', async () => {
@@ -150,7 +117,7 @@ describe('ConnectionPanel', () => {
     )
   })
 
-  it('hides the form when showForm is false and keeps the entity picker', async () => {
+  it('hides the form entirely when showForm is false', async () => {
     vi.stubGlobal(
       'fetch',
       vi.fn().mockResolvedValue(
@@ -161,14 +128,17 @@ describe('ConnectionPanel', () => {
       ),
     )
 
-    const { rerender } = render(<ConnectionPanel showForm />)
+    const onEntitySelected = vi.fn()
+    const { rerender } = render(
+      <ConnectionPanel showForm onEntitySelected={onEntitySelected} />,
+    )
     fillConnectionForm()
     fireEvent.click(screen.getByRole('button', { name: 'Connect' }))
-    await screen.findByLabelText('Entity')
+    await waitFor(() => expect(onEntitySelected).toHaveBeenCalledWith('Customer'))
 
-    rerender(<ConnectionPanel showForm={false} />)
+    rerender(<ConnectionPanel showForm={false} onEntitySelected={onEntitySelected} />)
     expect(screen.queryByRole('heading', { name: 'Add connection' })).not.toBeInTheDocument()
-    expect(screen.getByLabelText('Entity')).toHaveValue('Customer')
+    expect(screen.queryByText('Entity')).not.toBeInTheDocument()
   })
 
   it('follows the dialect with the default port', () => {
