@@ -218,6 +218,10 @@ export function HomePage() {
           onTestSucceeded={handleAutoSave}
         />
 
+      {selectedEntity !== '' && (
+        <PatchPanel entity={selectedEntity} databaseName={databaseName} />
+      )}
+
       {databaseName !== '' && <PatchSqlPanel databaseName={databaseName} />}
 
       {detailError !== '' && (
@@ -249,7 +253,6 @@ export function HomePage() {
             databaseName={databaseName}
             systemUserId={systemUserId}
           />
-          <PatchPanel entity={selectedEntity} databaseName={databaseName} />
           </>
         )}
       </main>
