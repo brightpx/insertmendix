@@ -1,0 +1,204 @@
+import { useId, useState } from 'react'
+import {
+  importBulkSql,
+  previewBulkImport,
+  type BulkImportResult,
+  type BulkPreview,
+} from '../api/client'
+
+export interface BulkImportPanelProps {
+  /** The entity selected in the dropdown: the table its INSERTs go into. */
+  entity: string
+  /** The connected database's name: importing requires typing it. */
+  databaseName: string
+  /**
+   * The Mendix system user id for owner/changed_by columns, as the insert
+   * panel found it. The field follows this value until the user edits it.
+   */
+  systemUserId?: string
+}
+
+/** One error as text, whatever was thrown. */
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
+}
+
+/** The preview's sample rows as a small table, empty cells shown blank. */
+function SampleRows({ preview }: { preview: BulkPreview }) {
+  const columns = preview.mappedColumns
+  if (columns.length === 0 || preview.sampleRows.length === 0) return null
+  return (
+    <table className="patch-preview">
+      <thead>
+        <tr>
+          {columns.map((column) => (
+            <th key={column}>{column}</th>
+          ))}
+        </tr>
+      </thead>
+      <tbody>
+        {preview.sampleRows.map((row, index) => (
+          <tr key={index}>
+            {columns.map((column) => (
+              <td key={column}>{row[column] ?? ''}</td>
+            ))}
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  )
+}
+
+/**
+ * The bulk import panel: upload a `.sql` file of INSERT statements, preview
+ * the rows it holds for the selected entity (the `id` column - missing or
+ * from a previous system - is dropped and regenerated), then import them
+ * with fresh Mendix ids after typing the connected database's name.
+ *
+ * Previewing never writes. The panel is keyed by entity in the page, so a
+ * new selection starts it empty. Nothing here holds connection details.
+ */
+export function BulkImportPanel({ entity, databaseName, systemUserId: systemUserIdProp }: BulkImportPanelProps) {
+  const headingId = useId()
+  const fileFieldId = useId()
+  const userIdFieldId = useId()
+  const confirmFieldId = useId()
+
+  const [fileName, setFileName] = useState('')
+  const [sourceSql, setSourceSql] = useState('')
+  const [preview, setPreview] = useState<BulkPreview | null>(null)
+  const [previewing, setPreviewing] = useState(false)
+  const [error, setError] = useState('')
+  const [systemUserIdEdit, setSystemUserIdEdit] = useState<string | null>(null)
+  const systemUserId = systemUserIdEdit ?? systemUserIdProp ?? ''
+  const [confirmName, setConfirmName] = useState('')
+  const [executing, setExecuting] = useState(false)
+  const [result, setResult] = useState<BulkImportResult | null>(null)
+
+  async function handleFile(event: React.ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0]
+    if (file === undefined) return
+    setFileName(file.name)
+    setError('')
+    setPreview(null)
+    setResult(null)
+    // A confirmation belongs to one file: a new upload starts unconfirmed.
+    setConfirmName('')
+    setPreviewing(true)
+    try {
+      const sql = await file.text()
+      setSourceSql(sql)
+      setPreview(await previewBulkImport(entity, sql))
+    } catch (previewError) {
+      setError(errorMessage(previewError))
+    } finally {
+      setPreviewing(false)
+    }
+  }
+
+  const canExecute =
+    preview !== null &&
+    databaseName !== '' &&
+    confirmName === databaseName &&
+    systemUserId.trim() !== '' &&
+    result === null &&
+    !executing
+
+  async function handleExecute() {
+    setExecuting(true)
+    setError('')
+    try {
+      setResult(await importBulkSql(entity, sourceSql, systemUserId.trim(), confirmName))
+    } catch (executeError) {
+      setError(errorMessage(executeError))
+    } finally {
+      setExecuting(false)
+    }
+  }
+
+  return (
+    <section className="panel bulk-import-panel" aria-labelledby={headingId}>
+      <h2 id={headingId}>Bulk import from .sql file</h2>
+      <p className="insert-hint">
+        Upload a .sql file of INSERT statements for <strong>{entity}</strong>: the rows go into
+        that table with fresh Mendix ids - an <code>id</code> column in the file (missing or from
+        a previous system) is dropped and regenerated. INSERTs for other tables are skipped.
+      </p>
+
+      <div className="form-field">
+        <label htmlFor={fileFieldId}>SQL file</label>
+        <input id={fileFieldId} type="file" accept=".sql,text/plain" onChange={handleFile} />
+      </div>
+
+      {previewing && <p className="insert-hint">Reading {fileName}...</p>}
+
+      {error !== '' && (
+        <p className="error-message" role="alert">
+          {error}
+        </p>
+      )}
+
+      {preview !== null && (
+        <>
+          <p className="result-message">
+            Found {preview.rowCount} {preview.rowCount === 1 ? 'row' : 'rows'} for{' '}
+            {preview.table}: {preview.mappedColumns.join(', ')}
+          </p>
+          {preview.ignoredColumns.length > 0 && (
+            <p className="insert-hint">
+              Regenerated on import, values in the file dropped: {preview.ignoredColumns.join(', ')}
+            </p>
+          )}
+          {preview.skippedStatements > 0 && (
+            <p className="insert-hint">
+              {preview.skippedStatements}{' '}
+              {preview.skippedStatements === 1 ? 'statement was' : 'statements were'} skipped
+              (other tables or not an INSERT).
+            </p>
+          )}
+          <SampleRows preview={preview} />
+
+          <p className="warning-message">
+            Stop the Mendix app before importing: the runtime allocates ids from the same object
+            sequence, so importing while it runs risks id collisions. The whole file is imported
+            in one transaction and rolled back on any failure.
+          </p>
+
+          <div className="form-field">
+            <label htmlFor={userIdFieldId}>System user id</label>
+            <input
+              id={userIdFieldId}
+              value={systemUserId}
+              placeholder="The Mendix user id for owner and changed_by columns"
+              onChange={(event) => setSystemUserIdEdit(event.target.value)}
+            />
+          </div>
+
+          <div className="form-field">
+            <label htmlFor={confirmFieldId}>Confirm database name</label>
+            <input
+              id={confirmFieldId}
+              value={confirmName}
+              onChange={(event) => setConfirmName(event.target.value)}
+            />
+          </div>
+          <p className="insert-hint">
+            {databaseName === ''
+              ? 'Connect to a database first.'
+              : `Type "${databaseName}" exactly to enable Import.`}
+          </p>
+
+          <button type="button" onClick={handleExecute} disabled={!canExecute}>
+            {executing ? 'Importing...' : 'Import'}
+          </button>
+          {result !== null && (
+            <p className="result-message">
+              Imported {result.inserted} {result.inserted === 1 ? 'row' : 'rows'} with fresh
+              Mendix ids.
+            </p>
+          )}
+        </>
+      )}
+    </section>
+  )
+}

@@ -57,7 +57,7 @@ export function parseRows(value: unknown): Checked<RowValues[]> {
 }
 
 /** A Mendix id travels as a decimal string: a JSON number cannot hold 64 bits. */
-function parseObjectId(value: unknown, field: string): Checked<bigint> {
+export function parseObjectId(value: unknown, field: string): Checked<bigint> {
   if (typeof value !== 'string' || !/^\d+$/.test(value)) {
     return { ok: false, error: `${field} must be a decimal string` };
   }

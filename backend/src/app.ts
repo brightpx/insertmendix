@@ -1,4 +1,5 @@
 import express from 'express';
+import { createBulkRouter } from './api/bulkRoutes';
 import { createConnectionRouter, type ConnectFactory } from './api/connectionRoutes';
 import { createInsertRouter } from './api/insertRoutes';
 import { createPatchRouter } from './api/patchRoutes';
@@ -41,7 +42,9 @@ const connectToMendixDb: ConnectFactory = async (config) => {
 
 export function createApp(options: AppOptions = {}): express.Express {
   const app = express();
-  app.use(express.json());
+  // Bulk imports upload whole .sql files as JSON text: far beyond the 100kb
+  // default an ordinary request needs. This app is loopback-only.
+  app.use(express.json({ limit: '50mb' }));
   app.get('/api/health', (_req, res) => res.json({ status: 'UP' }));
   // One session store shared by every route: connecting in one router is what
   // lets the others see the same database.
@@ -54,6 +57,7 @@ export function createApp(options: AppOptions = {}): express.Express {
     }),
   );
   app.use('/api', createInsertRouter({ sessions }));
+  app.use('/api', createBulkRouter({ sessions }));
   app.use('/api', createPatchRouter({ sessions }));
   app.use('/api', createSqlPatchRouter({ sessions }));
   app.use(

@@ -60,7 +60,7 @@ export interface SqlPatchRunResult {
 type TokenKind = 'word' | 'quoted' | 'string' | 'number' | 'opaque' | 'punct' | 'comment' | 'other';
 
 /** One lexical token, with its exact span in the source. */
-interface Token {
+export interface Token {
   kind: TokenKind;
   /** The token's meaning: an identifier without quotes, a string's content, a number. */
   value: string | bigint;
@@ -212,7 +212,7 @@ function tokenize(source: string): Token[] {
 /* ------------------------------------------------------------------------ */
 
 /** One statement of the file: its tokens and where its text sits in the source. */
-interface RawStatement {
+export interface RawStatement {
   /** Position of the first token (leading whitespace and comments excluded). */
   bodyStart: number;
   /** Position just after the last token, or the `;` position when terminated. */
@@ -226,7 +226,7 @@ interface RawStatement {
  * outside it (they are part of the whitespace between statements), so a
  * leading `-- header` comment does not make the statement unparsable.
  */
-function splitStatements(source: string): RawStatement[] {
+export function splitStatements(source: string): RawStatement[] {
   const statements: RawStatement[] = [];
   let group: Token[] = [];
 
@@ -261,15 +261,15 @@ function splitStatements(source: string): RawStatement[] {
 /* ------------------------------------------------------------------------ */
 
 /** A value literal the patcher understands: a string, a number, an opaque literal, NULL or a boolean. */
-type ValueToken = Token & { kind: 'string' | 'number' | 'opaque' | 'word' };
+export type ValueToken = Token & { kind: 'string' | 'number' | 'opaque' | 'word' };
 
-interface ColumnRef {
+export interface ColumnRef {
   name: string;
   token: Token;
 }
 
 /** One parsed `INSERT INTO <table> (<columns>) VALUES (...), ...`. */
-interface ParsedInsert {
+export interface ParsedInsert {
   table: string;
   columns: ColumnRef[];
   rows: ValueToken[][];
@@ -290,7 +290,7 @@ function punctIs(token: Token | undefined, punct: string): boolean {
  * values, or returns null when it is anything else (an UPDATE, a function
  * call in the values, a comment inside, ...). Null means "pass through".
  */
-function parseInsert(tokens: Token[]): ParsedInsert | null {
+export function parseInsert(tokens: Token[]): ParsedInsert | null {
   let index = 0;
   const peek = (): Token | undefined => tokens[index];
 

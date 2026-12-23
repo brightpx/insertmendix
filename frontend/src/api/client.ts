@@ -277,3 +277,47 @@ export function runPatchedSql(
     body: JSON.stringify({ sql, confirmDatabaseName }),
   })
 }
+
+/** What a bulk preview found in an uploaded .sql file for the selected entity. */
+export interface BulkPreview {
+  entity: string
+  table: string
+  rowCount: number
+  /** Attribute/association names the file's columns mapped to, in file order. */
+  mappedColumns: string[]
+  /** Columns dropped because the import regenerates them (id and managed columns). */
+  ignoredColumns: string[]
+  /** Statements skipped: other tables' INSERTs and non-INSERT statements. */
+  skippedStatements: number
+  /** The first rows as they would be inserted (new ids are not assigned yet). */
+  sampleRows: RowValues[]
+}
+
+/** Reads an uploaded .sql file's INSERTs for the entity; never writes. */
+export function previewBulkImport(entity: string, sql: string): Promise<BulkPreview> {
+  return request<BulkPreview>('/bulk/preview', {
+    method: 'POST',
+    body: JSON.stringify({ entity, sql }),
+  })
+}
+
+/** What a completed bulk import wrote. */
+export interface BulkImportResult {
+  inserted: number
+}
+
+/**
+ * Bulk-imports the file's INSERTs for the entity with fresh Mendix ids;
+ * the database name must be typed to confirm.
+ */
+export function importBulkSql(
+  entity: string,
+  sql: string,
+  systemUserId: string,
+  confirmDatabaseName: string,
+): Promise<BulkImportResult> {
+  return request<BulkImportResult>('/bulk/import', {
+    method: 'POST',
+    body: JSON.stringify({ entity, sql, systemUserId, confirmDatabaseName }),
+  })
+}

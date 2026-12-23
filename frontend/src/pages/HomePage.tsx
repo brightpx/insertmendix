@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { getEntity, type AssociationMeta, type ConnectionRequest } from '../api/client'
+import { BulkImportPanel } from '../components/BulkImportPanel'
 import { ConnectionPanel } from '../components/ConnectionPanel'
 import { InsertPanel } from '../components/InsertPanel'
 import { PatchPanel } from '../components/PatchPanel'
@@ -102,6 +103,12 @@ export function HomePage() {
             entity={selectedEntity}
             attributes={attributes}
             rows={rows}
+            databaseName={databaseName}
+            systemUserId={systemUserId}
+          />
+          <BulkImportPanel
+            key={selectedEntity}
+            entity={selectedEntity}
             databaseName={databaseName}
             systemUserId={systemUserId}
           />
