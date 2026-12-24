@@ -1,6 +1,62 @@
 import { fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { computeSqlSuggestions } from '../sqlSuggestions'
 import { SqlConsole } from './SqlConsole'
+
+const entities = [
+  { entityName: 'CC.Customer', tableName: 'cc$customer', specialization: false },
+  { entityName: 'MyModule.Customer', tableName: 'customer', specialization: false },
+]
+
+describe('computeSqlSuggestions', () => {
+  it('suggests tables containing the fragment typed after FROM cc.', () => {
+    const text = 'SELECT * FROM cc.'
+    const result = computeSqlSuggestions({
+      text,
+      pos: text.length,
+      entities,
+      columnsByEntity: new Map(),
+    })
+    // The dot-range replacement happens in each option's apply, not via from.
+    expect(result?.from).toBe(text.length)
+    expect(result?.options.map((option) => option.label)).toContain('cc$customer')
+  })
+
+  it('suggests columns of the mentioned table in the SELECT list', () => {
+    const text = 'SELECT na FROM cc$customer'
+    const result = computeSqlSuggestions({
+      text,
+      pos: text.indexOf('na') + 2,
+      entities,
+      columnsByEntity: new Map([
+        [
+          'CC.Customer',
+          [
+            { name: 'id', dataType: 'bigint', nullable: false, primaryKey: true },
+            { name: 'name', dataType: 'nvarchar', nullable: true, primaryKey: false },
+          ],
+        ],
+      ]),
+    })
+    expect(result?.options.map((option) => option.label)).toContain('name')
+  })
+
+  it('suggests columns after an alias dot', () => {
+    const text = 'SELECT * FROM cc$customer c WHERE c.na'
+    const result = computeSqlSuggestions({
+      text,
+      pos: text.length,
+      entities,
+      columnsByEntity: new Map([
+        [
+          'CC.Customer',
+          [{ name: 'name', dataType: 'nvarchar', nullable: true, primaryKey: false }],
+        ],
+      ]),
+    })
+    expect(result?.options.map((option) => option.label)).toEqual(['name'])
+  })
+})
 
 function jsonResponse(body: unknown): Response {
   return {
@@ -31,10 +87,15 @@ describe('SqlConsole', () => {
     )
     vi.stubGlobal('fetch', fetchMock)
 
-    render(<SqlConsole databaseName="mendix" />)
-    fireEvent.change(screen.getByLabelText('SQL query'), {
-      target: { value: 'SELECT id, name FROM [customer]' },
-    })
+    render(
+      <SqlConsole
+        databaseName="mendix"
+        entities={entities}
+        dialect="sqlserver"
+        initialSql="SELECT id, name FROM [customer]"
+      />,
+    )
+    expect(screen.getByLabelText('SQL query')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Run query' }))
 
     expect(await screen.findByText('2 rows in 5 ms')).toBeInTheDocument()
@@ -55,10 +116,14 @@ describe('SqlConsole', () => {
     )
     vi.stubGlobal('fetch', fetchMock)
 
-    render(<SqlConsole databaseName="mendix" />)
-    fireEvent.change(screen.getByLabelText('SQL query'), {
-      target: { value: "UPDATE [customer] SET [name] = 'x'" },
-    })
+    render(
+      <SqlConsole
+        databaseName="mendix"
+        entities={entities}
+        dialect="sqlserver"
+        initialSql="UPDATE [customer] SET [name] = 'x'"
+      />,
+    )
     fireEvent.change(screen.getByLabelText('Confirm database name (for writes)'), {
       target: { value: 'mendix' },
     })

@@ -898,3 +898,15 @@ input::placeholder {
   width: 100%;
   box-sizing: border-box;
 }
+
+.sql-editor-host .cm-editor {
+  max-height: 320px;
+}
+
+.sql-editor-host .cm-scroller {
+  overflow: auto;
+}
+
+.sql-editor-host .cm-tooltip-autocomplete {
+  max-height: 260px;
+}

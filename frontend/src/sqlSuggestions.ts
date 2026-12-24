@@ -1,0 +1,234 @@
+import type { Completion } from '@codemirror/autocomplete'
+import type { EditorView } from '@codemirror/view'
+import type { ConsoleColumn, EntitySummary } from './api/client'
+
+/**
+ * Table/column autocomplete for the SQL Console, following the approach of
+ * @codemirror/lang-sql's schema completion: keywords come from lang-sql
+ * itself, while tables and columns come from the connected database's
+ * Mendix catalog (fetched lazily per table by the caller).
+ */
+
+const ALIAS_STOP_WORDS = new Set([
+  'where', 'group', 'order', 'having', 'limit', 'offset', 'union', 'join',
+  'left', 'inner', 'outer', 'cross', 'on', 'set', 'values', 'returning', 'fetch',
+])
+
+export const WORD_BEFORE_DOT = /([A-Za-z_][\w$]*)\.([\w$]*)$/
+const WORD_AT_CURSOR = /[\w$]+$/
+
+/** Maps table aliases (and table names) mentioned in the SQL to table names. */
+export function parseTableAliases(text: string): Map<string, string> {
+  const aliases = new Map<string, string>()
+  const pattern =
+    /\b(?:from|join|update|into)\s+(?:\[?[\w$]+\]?\.)?\[?"?([A-Za-z_][\w$]*)"?\]?(?:\s+(?:as\s+)?([A-Za-z_][\w$]*))?/gi
+  for (const match of text.matchAll(pattern)) {
+    const table = match[1]!
+    aliases.set(table.toLowerCase(), table)
+    const alias = match[2]
+    if (alias !== undefined && !ALIAS_STOP_WORDS.has(alias.toLowerCase())) {
+      aliases.set(alias.toLowerCase(), table)
+    }
+  }
+  return aliases
+}
+
+/** Finds the catalog entity a typed name/alias refers to, if any. */
+export function resolveEntityForName(
+  entities: readonly EntitySummary[],
+  name: string,
+  aliases: ReadonlyMap<string, string>,
+): EntitySummary | undefined {
+  const lower = name.toLowerCase()
+  const effective = (aliases.get(lower) ?? name).toLowerCase()
+  const matches = entities.filter((entity) => {
+    const entityLower = entity.entityName.toLowerCase()
+    const tableLower = entity.tableName.toLowerCase()
+    return (
+      entityLower === effective ||
+      tableLower === effective ||
+      entityLower.endsWith(`.${effective}`) ||
+      tableLower.endsWith(`$${effective}`)
+    )
+  })
+  matches.sort((a, b) => a.entityName.length - b.entityName.length)
+  return matches[0]
+}
+
+function tableCompletions(
+  entities: readonly EntitySummary[],
+  fragment: string,
+): Completion[] {
+  const needle = fragment.toLowerCase()
+  return entities
+    .filter(
+      (entity) =>
+        needle === '' ||
+        entity.tableName.toLowerCase().includes(needle) ||
+        entity.entityName.toLowerCase().includes(needle),
+    )
+    .sort((a, b) => {
+      const rank = (entity: EntitySummary): number => {
+        if (entity.tableName.toLowerCase().startsWith(needle)) return 0
+        if (entity.entityName.toLowerCase().startsWith(needle)) return 1
+        return 2
+      }
+      return rank(a) - rank(b) || a.entityName.localeCompare(b.entityName)
+    })
+    .slice(0, 50)
+    .map((entity) => ({
+      label: entity.tableName,
+      detail: entity.entityName,
+      type: 'type',
+      boost: 5,
+    }))
+}
+
+function columnCompletions(
+  columns: readonly ConsoleColumn[],
+  fragment: string,
+): Completion[] {
+  const needle = fragment.toLowerCase()
+  return columns
+    .filter((column) => column.name.toLowerCase().includes(needle))
+    .slice(0, 50)
+    .map((column) => ({
+      label: column.name,
+      detail: column.dataType,
+      type: 'property',
+      boost: 10,
+    }))
+}
+
+export interface SqlSuggestionResult {
+  from: number
+  options: Completion[]
+}
+
+/**
+ * Computes table/column suggestions for the cursor position (keywords are
+ * supplied separately by @codemirror/lang-sql's keyword completion source).
+ * Table references are gathered from the whole document, so columns can be
+ * suggested in the SELECT list before their FROM clause is reached.
+ */
+export function computeSqlSuggestions(args: {
+  text: string
+  pos: number
+  entities: readonly EntitySummary[]
+  columnsByEntity: ReadonlyMap<string, readonly ConsoleColumn[]>
+  explicit?: boolean
+}): SqlSuggestionResult | null {
+  const { text, pos, entities, columnsByEntity, explicit = false } = args
+  const before = text.slice(0, pos)
+  const aliases = parseTableAliases(text)
+
+  // After a dot: `cc.` (table search), `dbo.` (schema), `alias.`/`table.` (columns).
+  const dotMatch = WORD_BEFORE_DOT.exec(before)
+  if (dotMatch) {
+    const prefix = dotMatch[1]!
+    const fragment = dotMatch[2]!
+    const prefixLower = prefix.toLowerCase()
+    if (prefixLower === 'dbo' || prefixLower === 'public') {
+      const options = tableCompletions(entities, fragment)
+      return options.length > 0 ? { from: pos - fragment.length, options } : null
+    }
+    const resolved = resolveEntityForName(entities, prefix, aliases)
+    const exact =
+      resolved !== undefined &&
+      (resolved.entityName.toLowerCase() === prefixLower ||
+        resolved.tableName.toLowerCase() === prefixLower ||
+        aliases.has(prefixLower))
+    if (fragment === '') {
+      if (exact && resolved !== undefined) {
+        const options = columnCompletions(columnsByEntity.get(resolved.entityName) ?? [], '')
+        if (options.length > 0) return { from: pos, options }
+      }
+      // e.g. `SELECT * FROM cc.` -> tables whose name contains "cc". The dot
+      // is inside the replaced range, so each option carries its own apply:
+      // returning from=pos keeps the completion filter (word characters)
+      // from discarding options whose label cannot match "cc." fuzzily.
+      const replaceFrom = pos - prefix.length - 1
+      const options = tableCompletions(entities, prefix).map((option) => ({
+        ...option,
+        apply: (view: EditorView, _completion: Completion, _from: number, to: number) => {
+          view.dispatch({
+            changes: { from: replaceFrom, to, insert: option.label },
+            selection: { anchor: replaceFrom + option.label.length },
+            scrollIntoView: true,
+          })
+        },
+      }))
+      return options.length > 0 ? { from: pos, options } : null
+    }
+    if (exact && resolved !== undefined) {
+      const options = columnCompletions(
+        columnsByEntity.get(resolved.entityName) ?? [],
+        fragment,
+      )
+      return options.length > 0 ? { from: pos - fragment.length, options } : null
+    }
+    // Module prefix with a partial entity name, e.g. `CC.Cust`.
+    const needle = `${prefixLower}.${fragment.toLowerCase()}`
+    const moduleMatches = entities.filter((entity) =>
+      entity.entityName.toLowerCase().includes(needle),
+    )
+    if (moduleMatches.length > 0) {
+      const replaceFrom = pos - prefix.length - 1 - fragment.length
+      return {
+        from: pos,
+        options: moduleMatches.map((entity) => ({
+          label: entity.tableName,
+          detail: entity.entityName,
+          type: 'type',
+          boost: 5,
+          apply: (view: EditorView, _completion: Completion, _from: number, to: number) => {
+            view.dispatch({
+              changes: { from: replaceFrom, to, insert: entity.tableName },
+              selection: { anchor: replaceFrom + entity.tableName.length },
+              scrollIntoView: true,
+            })
+          },
+        })),
+      }
+    }
+    if (resolved !== undefined) {
+      const options = columnCompletions(
+        columnsByEntity.get(resolved.entityName) ?? [],
+        fragment,
+      )
+      return options.length > 0 ? { from: pos - fragment.length, options } : null
+    }
+    return null
+  }
+
+  const wordMatch = WORD_AT_CURSOR.exec(before)
+  const fragment = wordMatch?.[0] ?? ''
+  const from = pos - fragment.length
+  const head = before.slice(0, from).trimEnd()
+  const lastWord = /([A-Za-z]+)$/.exec(head)?.[1]?.toUpperCase() ?? ''
+  const tableContext = ['FROM', 'JOIN', 'INTO', 'UPDATE', 'TABLE'].includes(lastWord)
+
+  if (tableContext) {
+    const options = tableCompletions(entities, fragment)
+    return options.length > 0 ? { from, options } : null
+  }
+
+  // General position: columns of tables named in the query, plus tables.
+  const options: Completion[] = []
+  const seenTables = new Set<string>()
+  for (const tableName of aliases.values()) {
+    const entity = resolveEntityForName(entities, tableName, aliases)
+    if (entity === undefined || seenTables.has(entity.entityName)) continue
+    seenTables.add(entity.entityName)
+    options.push(...columnCompletions(columnsByEntity.get(entity.entityName) ?? [], fragment))
+  }
+  if (fragment !== '' || explicit) {
+    options.push(
+      ...tableCompletions(entities, fragment).map((option) => ({
+        ...option,
+        boost: -5,
+      })),
+    )
+  }
+  return options.length > 0 ? { from, options } : null
+}

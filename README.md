@@ -68,9 +68,13 @@ npm start
   columns, sort by clicking a column, **Edit** a row inline, **Add row**, and
   **Delete** with confirmation. Tables without a primary key are read-only;
   values are sent as parameters and identifiers come from metadata.
-- **SQL Console**: run SELECT queries and view results (first 1,000 rows) with
-  duration and CSV download; write statements (INSERT/UPDATE/DELETE/DDL) require
-  typing the connected database's name first and run in a transaction.
+- **SQL Console**: a CodeMirror SQL editor (`@codemirror/lang-sql`) at the top
+  with syntax highlighting and autocomplete - keywords (typing `se` offers
+  `SELECT`), tables after `FROM`/`JOIN` (typing `cc.` lists tables containing
+  `cc`), and columns after a table/alias dot, all from the connected database.
+  Run SELECT queries and view results (first 1,000 rows) with duration and CSV
+  download; write statements (INSERT/UPDATE/DELETE/DDL) require typing the
+  connected database's name first and run in a transaction.
 - Both use the existing connection session and support PostgreSQL and SQL Server.
 
 ### Rows editor

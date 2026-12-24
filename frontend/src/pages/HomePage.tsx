@@ -9,6 +9,7 @@ import {
   saveSavedConnections,
   type AssociationMeta,
   type ConnectionRequest,
+  type Dialect,
   type EntitySummary,
 } from '../api/client'
 import { BulkImportPanel } from '../components/BulkImportPanel'
@@ -102,6 +103,7 @@ type Workspace = 'insert' | 'data' | 'sql'
 export function HomePage() {
   const [workspace, setWorkspace] = useState<Workspace>('insert')
   const [databaseName, setDatabaseName] = useState('')
+  const [dialect, setDialect] = useState<Dialect | undefined>(undefined)
   const [selectedEntity, setSelectedEntity] = useState('')
   const [attributes, setAttributes] = useState<AttributeMeta[]>([])
   const [associations, setAssociations] = useState<AssociationMeta[]>([])
@@ -204,6 +206,7 @@ export function HomePage() {
   /** Drops the connected UI when the backend no longer holds this session. */
   function handleDisconnected() {
     setDatabaseName('')
+    setDialect(undefined)
     setActiveConnectionName('')
     setEntities([])
     setSelectedEntity('')
@@ -218,6 +221,7 @@ export function HomePage() {
     // A new connection means a new session: drop everything from the old one,
     // and hide the form behind the compact connected state.
     setDatabaseName(connection.database)
+    setDialect(connection.dialect)
     setActiveConnectionName(name ?? '')
     if (name !== undefined && name !== '') writeLastConnection(name)
     setEditingName('')
@@ -281,6 +285,7 @@ export function HomePage() {
           const loaded = await getEntities()
           if (cancelled) return
           setDatabaseName(database)
+          if (entry !== undefined) setDialect(entry.value.dialect)
           setActiveConnectionName(entry?.name ?? lastName)
           setEntities(loaded)
           setConnectionOpen(false)
@@ -481,7 +486,9 @@ export function HomePage() {
             />
           )}
 
-          {workspace === 'sql' && <SqlConsole databaseName={databaseName} />}
+          {workspace === 'sql' && (
+            <SqlConsole databaseName={databaseName} entities={entities} dialect={dialect} />
+          )}
         </main>
       </div>
     </div>
