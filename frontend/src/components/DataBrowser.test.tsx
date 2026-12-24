@@ -135,7 +135,7 @@ describe('DataBrowser', () => {
     await waitFor(() => expect(screen.queryByText('Ada2')).not.toBeInTheDocument())
   })
 
-  it('shows an unresolved SELECT result with CSV download and no browse mode', async () => {
+  it('shows an unresolved SELECT result with CSV/Excel export and no browse mode', async () => {
     vi.stubGlobal(
       'fetch',
       vi.fn(async () => jsonResponse({ error: 'unexpected fetch' }, 500)),
@@ -161,10 +161,73 @@ describe('DataBrowser', () => {
     expect(await screen.findByText('QueryName')).toBeInTheDocument()
     expect(screen.getByText('NULL')).toBeInTheDocument()
     expect(screen.getByText(/Query result · 2 rows · 9 ms/)).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: 'Download CSV' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Export CSV' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Export Excel' })).toBeEnabled()
     expect(screen.queryByLabelText('Table')).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Back to browse' })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Commit changes' })).toBeDisabled()
+  })
+
+  it('exports the query result to CSV and Excel with SheetJS', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => jsonResponse({ error: 'unexpected fetch' }, 500)),
+    )
+
+    let downloaded: { blob: Blob; filename: string } | undefined
+    vi.stubGlobal(
+      'URL',
+      Object.assign(URL, {
+        createObjectURL: (blob: Blob) => {
+          downloaded = { blob, filename: '' }
+          return 'blob:mock'
+        },
+        revokeObjectURL: () => undefined,
+      }),
+    )
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
+      this: HTMLAnchorElement,
+    ) {
+      if (downloaded !== undefined) downloaded.filename = this.download
+    })
+
+    render(
+      <DataBrowser
+        databaseName="mendix"
+        queryResult={{
+          kind: 'select',
+          columns: ['id', 'name'],
+          rows: [
+            ['7', 'QueryName'],
+            ['8', null],
+          ],
+          rowCount: 2,
+          truncated: false,
+          durationMs: 9,
+        }}
+      />,
+    )
+    expect(await screen.findByText('QueryName')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Export CSV' }))
+    expect(
+      await screen.findByText(/Exported 2 rows to query-result-.*\.csv\./),
+    ).toBeInTheDocument()
+    expect(downloaded?.filename).toMatch(/^query-result-.*\.csv$/)
+    const csv = await downloaded!.blob.text()
+    expect(csv).toContain('id,name')
+    expect(csv).toContain('7,QueryName')
+    expect(csv).toContain('8,')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Export Excel' }))
+    expect(
+      await screen.findByText(/Exported 2 rows to query-result-.*\.xlsx\./),
+    ).toBeInTheDocument()
+    expect(downloaded?.filename).toMatch(/^query-result-.*\.xlsx$/)
+    expect(downloaded!.blob.type).toBe(
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    )
+    expect(downloaded!.blob.size).toBeGreaterThan(0)
   })
 
   it('edits a query result against the queried table and commits to that entity', async () => {
@@ -299,6 +362,55 @@ describe('DataBrowser', () => {
     expect(screen.getByText(/Showing 5 of 45 rows/)).toBeInTheDocument()
     expect(screen.getByText('r4')).toBeInTheDocument()
     expect(screen.queryByText('r5')).not.toBeInTheDocument()
+  })
+
+  it('loads later pages from the database and shows the true total beyond the loaded rows', async () => {
+    const fetchMock = vi.fn(async (url: string, _init?: RequestInit) => {
+      if (String(url) === '/api/console/query') {
+        return jsonResponse({
+          kind: 'select',
+          columns: ['id', 'name'],
+          rows: [
+            ['3', 'c'],
+            ['4', 'd'],
+          ],
+          rowCount: 2,
+          truncated: false,
+          durationMs: 1,
+        })
+      }
+      return jsonResponse({ error: `unexpected ${String(url)}` }, 500)
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    render(
+      <DataBrowser
+        databaseName="mendix"
+        queryResult={{
+          kind: 'select',
+          columns: ['id', 'name'],
+          rows: [
+            ['1', 'a'],
+            ['2', 'b'],
+          ],
+          rowCount: 4,
+          truncated: true,
+          durationMs: 9,
+          sql: 'SELECT id, name FROM t',
+        }}
+      />,
+    )
+
+    expect(screen.getByText(/Showing 2 of 4 rows/)).toBeInTheDocument()
+    expect(await screen.findByText('c')).toBeInTheDocument()
+    expect(screen.getByText(/Showing 4 of 4 rows/)).toBeInTheDocument()
+    const pageCall = fetchMock.mock.calls.find(
+      ([url]) => String(url) === '/api/console/query',
+    )
+    expect(JSON.parse(String((pageCall![1] as RequestInit).body))).toEqual({
+      sql: 'SELECT id, name FROM t',
+      offset: 2,
+    })
   })
 
   it('edits a query result that does not include the PK column, by whole-row match', async () => {

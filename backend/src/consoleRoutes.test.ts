@@ -1,7 +1,7 @@
 import request from 'supertest';
 import { describe, expect, it } from 'vitest';
 import { createApp } from './app';
-import { capSelectRows } from './api/consoleRoutes';
+import { capSelectRows, countSelectRows, pageSelectRows } from './api/consoleRoutes';
 import { fakeMendixDb, type FakeMendixDb, type SqlPattern } from './db/fakeMendixDb';
 
 const header = { 'x-session-id': 'session-1' };
@@ -35,7 +35,7 @@ function consoleFake(): FakeMendixDb {
           { id: '2', name: null, active: '0' },
         ],
       ],
-      [/^SELECT (TOP \(1000\) )?id, name FROM/, [{ id: '1', name: 'Ada' }]],
+      [/^SELECT id, name FROM/, [{ id: '1', name: 'Ada' }]],
       [/^UPDATE \[customer\]/, [{}]],
       [/^INSERT INTO \[customer\]/, [{}]],
       [/^DELETE FROM \[customer\]/, [{}]],
@@ -70,6 +70,48 @@ describe('capSelectRows', () => {
     expect(capSelectRows('SELECT * FROM t;', 'postgres')).toBe('SELECT * FROM t LIMIT 1000');
     expect(capSelectRows('SELECT * FROM t LIMIT 10', 'postgres')).toBe(
       'SELECT * FROM t LIMIT 10',
+    );
+  });
+});
+
+describe('pageSelectRows / countSelectRows', () => {
+  it('pages SQL Server with OFFSET/FETCH, keeping ORDER BY and user TOP caps', () => {
+    expect(pageSelectRows('SELECT * FROM cc$customer ORDER BY id DESC', 'sqlserver', 1000, 1000)).toEqual({
+      sql: 'SELECT * FROM cc$customer ORDER BY id DESC OFFSET 1000 ROWS FETCH NEXT 1000 ROWS ONLY',
+      limit: 1000,
+    });
+    expect(pageSelectRows('SELECT * FROM t', 'sqlserver', 0, 1000)).toEqual({
+      sql: 'SELECT * FROM t ORDER BY (SELECT NULL) OFFSET 0 ROWS FETCH NEXT 1000 ROWS ONLY',
+      limit: 1000,
+    });
+    expect(pageSelectRows('SELECT TOP (2500) * FROM t', 'sqlserver', 2000, 1000)).toEqual({
+      sql: 'SELECT * FROM t ORDER BY (SELECT NULL) OFFSET 2000 ROWS FETCH NEXT 500 ROWS ONLY',
+      limit: 500,
+    });
+    expect(pageSelectRows('SELECT TOP (10) PERCENT * FROM t', 'sqlserver', 0, 1000)).toBeNull();
+  });
+
+  it('pages PostgreSQL with LIMIT/OFFSET and counts the true total', () => {
+    expect(pageSelectRows('SELECT * FROM t;', 'postgres', 1000, 1000)).toEqual({
+      sql: 'SELECT * FROM t LIMIT 1000 OFFSET 1000',
+      limit: 1000,
+    });
+    expect(pageSelectRows('SELECT * FROM t LIMIT 1500', 'postgres', 1000, 1000)).toEqual({
+      sql: 'SELECT * FROM t LIMIT 500 OFFSET 1000',
+      limit: 500,
+    });
+    expect(countSelectRows('SELECT * FROM cc$customer;')).toBe(
+      'SELECT COUNT(*) AS __total FROM (SELECT * FROM cc$customer) AS __count_sub',
+    );
+    // SQL Server rejects ORDER BY inside a derived table, so it is dropped
+    // for counting; an ORDER BY inside a subquery is left untouched.
+    expect(countSelectRows('SELECT * FROM cc$customer ORDER BY id DESC', 'sqlserver')).toBe(
+      'SELECT COUNT(*) AS __total FROM (SELECT * FROM cc$customer) AS __count_sub',
+    );
+    expect(
+      countSelectRows('SELECT * FROM (SELECT * FROM t ORDER BY x) AS s', 'sqlserver'),
+    ).toBe(
+      'SELECT COUNT(*) AS __total FROM (SELECT * FROM (SELECT * FROM t ORDER BY x) AS s) AS __count_sub',
     );
   });
 });
@@ -191,6 +233,47 @@ describe('console API', () => {
     expect(write.status).toBe(200);
     expect(write.body).toEqual(expect.objectContaining({ kind: 'write', affected: 1 }));
     expect(write.body).not.toHaveProperty('error');
+  });
+
+  it('reports the true total beyond one page and serves later pages by offset', async () => {
+    const firstPage = Array.from({ length: 1000 }, (_, i) => ({ id: String(i + 1) }));
+    const db = fakeMendixDb(
+      new Map<SqlPattern, unknown[]>([
+        [/FROM mendixsystem\$entity\b/, [{ table_name: 'customer' }]],
+        [
+          /FROM INFORMATION_SCHEMA\.COLUMNS/,
+          [{ column_name: 'id', data_type: 'bigint', is_nullable: 'NO' }],
+        ],
+        [/FROM INFORMATION_SCHEMA\.TABLE_CONSTRAINTS/, [{ column_name: 'id' }]],
+        [/^SELECT COUNT\(\*\) AS __total FROM/, [{ __total: '2500' }]],
+        [/OFFSET 1000 ROWS FETCH NEXT 1000 ROWS ONLY/, [{ id: '1001' }]],
+        [/OFFSET 0 ROWS FETCH NEXT 1000 ROWS ONLY/, firstPage],
+      ]),
+      'sqlserver',
+      { database: 'mendix' },
+    );
+    const app = createApp({ connect: async () => db });
+    const connected = await request(app).post('/api/connect').set(header).send(connection);
+    expect(connected.status).toBe(200);
+
+    const first = await request(app)
+      .post('/api/console/query')
+      .set(header)
+      .send({ sql: 'SELECT id FROM [customer]' });
+    expect(first.status).toBe(200);
+    expect(first.body.rowCount).toBe(2500);
+    expect(first.body.truncated).toBe(true);
+    expect(first.body.rows).toHaveLength(1000);
+    expect(first.body.rows[0]).toEqual(['1']);
+
+    const second = await request(app)
+      .post('/api/console/query')
+      .set(header)
+      .send({ sql: 'SELECT id FROM [customer]', offset: 1000 });
+    expect(second.status).toBe(200);
+    expect(second.body.rows).toEqual([['1001']]);
+    const pageQuery = db.queries.at(-1)?.sql ?? '';
+    expect(pageQuery).toContain('OFFSET 1000 ROWS FETCH NEXT 1000 ROWS ONLY');
   });
 
   it('prefixes Thai string literals with N for SQL Server (plain literals match nothing)', async () => {

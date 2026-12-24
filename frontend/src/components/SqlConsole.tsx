@@ -701,7 +701,7 @@ export function SqlConsole({
         <p className="result-message">
           {result.rowCount ?? 0} {(result.rowCount ?? 0) === 1 ? 'row' : 'rows'} in{' '}
           {result.durationMs} ms
-          {result.truncated === true && ' (showing the first 1,000 rows)'} — shown in the Data
+          {result.truncated === true && ' (more rows load as you scroll)'} — shown in the Data
           Browser grid below.
         </p>
       )}

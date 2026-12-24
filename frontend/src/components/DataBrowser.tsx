@@ -14,6 +14,7 @@ import {
   type Dialect,
   type EntitySummary,
 } from '../api/client'
+import { BusyButton } from './BusyButton'
 import { Icon } from './Icon'
 import { ResultGrid } from './ResultGrid'
 
@@ -114,9 +115,15 @@ function sqlLiteralForValue(value: string): string {
   return `'${value.replace(/'/g, "''")}'`
 }
 
-function csvCell(value: string | null): string {
-  if (value === null) return ''
-  return /[",\r\n]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value
+function downloadBlob(blob: Blob, filename: string): void {
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = filename
+  document.body.appendChild(link)
+  link.click()
+  link.remove()
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 
 const DEFAULT_PAGE_SIZE = 10
@@ -247,6 +254,10 @@ export function DataBrowser({
   const pageSizeRef = useRef(DEFAULT_PAGE_SIZE)
   const [queryTable, setQueryTable] = useState<ConsoleTable | null>(null)
   const [saving, setSaving] = useState(false)
+  const [exporting, setExporting] = useState<'csv' | 'xlsx' | ''>('')
+  const [exportNotice, setExportNotice] = useState('')
+  const [loadingMore, setLoadingMore] = useState(false)
+  const [moreExhausted, setMoreExhausted] = useState(false)
   const [error, setError] = useState('')
   const [commitNotice, setCommitNotice] = useState('')
 
@@ -265,6 +276,8 @@ export function DataBrowser({
   const [refError, setRefError] = useState('')
   const refRequestRef = useRef(0)
   const popupRef = useRef<HTMLDivElement | null>(null)
+  const loadingMoreRef = useRef(false)
+  const activeQuerySqlRef = useRef<string | undefined>(undefined)
   const [popupPos, setPopupPos] = useState<{ x: number; y: number } | null>(null)
   const [popupSize, setPopupSize] = useState<{ w: number; h: number } | null>(null)
 
@@ -284,6 +297,13 @@ export function DataBrowser({
     setRefPopup(null)
     setRefRows(null)
     setRefError('')
+    setExporting('')
+    setExportNotice('')
+    setLoadingMore(false)
+    setMoreExhausted(false)
+    loadingMoreRef.current = false
+    activeQuerySqlRef.current =
+      queryResult?.kind === 'select' ? queryResult.sql : undefined
   }, [queryResult])
 
   // Escape closes the References popup.
@@ -679,6 +699,41 @@ export function DataBrowser({
     return () => observer.disconnect()
   }, [queryMode, queryVisibleCount, queryRowsLocal.length, pageSize])
 
+  // Fetch the next 1000-row page from the database once the revealed rows
+  // reach the loaded ones and the true total (rowCount) is larger: the
+  // grid shows the real total, and scrolling loads the rest in batches
+  // instead of stopping at the first 1,000 rows.
+  useEffect(() => {
+    if (!queryMode || loadingMoreRef.current || moreExhausted) return
+    const sqlText = queryResult.sql
+    if (sqlText === undefined || sqlText === '') return
+    const total = queryResult.rowCount ?? queryRowsLocal.length
+    if (queryRowsLocal.length === 0 || queryRowsLocal.length >= total) return
+    if (queryVisibleCount < queryRowsLocal.length) return
+    loadingMoreRef.current = true
+    setLoadingMore(true)
+    runConsoleQuery(sqlText, undefined, queryRowsLocal.length)
+      .then((result) => {
+        // A newer query replaced this result while the page was in flight.
+        if (activeQuerySqlRef.current !== sqlText) return
+        const nextRows = result.rows ?? []
+        if (nextRows.length === 0) {
+          setMoreExhausted(true)
+          return
+        }
+        setQueryRowsLocal((current) => [...current, ...nextRows])
+      })
+      .catch((loadError: unknown) => {
+        if (activeQuerySqlRef.current !== sqlText) return
+        setMoreExhausted(true)
+        setError(errorMessage(loadError))
+      })
+      .finally(() => {
+        loadingMoreRef.current = false
+        setLoadingMore(false)
+      })
+  }, [queryMode, queryResult, queryRowsLocal.length, queryVisibleCount, moreExhausted])
+
   if (databaseName === '') {
     return (
       <section className="panel data-browser">
@@ -714,6 +769,11 @@ export function DataBrowser({
       record,
     )
   const visibleQueryRows = queryRowsLocal.slice(0, queryVisibleCount)
+  // True total from the database (may exceed the rows loaded so far; the
+  // rest arrive in pages as the grid scrolls).
+  const totalQueryRows = queryMode
+    ? (queryResult.rowCount ?? queryRowsLocal.length)
+    : queryRowsLocal.length
   const selectedQueryRecord =
     selectedRowKey === null
       ? undefined
@@ -725,15 +785,58 @@ export function DataBrowser({
     if (selectedQueryRecord !== undefined) await confirmDeleteQuery(selectedQueryRecord)
   }
 
-  const queryCsvHref =
-    queryMode && queryResult.columns !== undefined
-      ? `data:text/csv;charset=utf-8,${encodeURIComponent(
-          `\uFEFF${[
-            queryResult.columns.map(csvCell).join(','),
-            ...queryRowsLocal.map((row) => row.map(csvCell).join(',')),
-          ].join('\r\n')}`,
-        )}`
-      : ''
+  /**
+   * Exports the current query result (with any staged cell edits applied,
+   * exactly as shown in the grid) to CSV or Excel with SheetJS, loaded
+   * lazily on click so the main bundle stays small.
+   */
+  async function handleExport(kind: 'csv' | 'xlsx') {
+    if (!queryMode || queryResult.columns === undefined) return
+    setExporting(kind)
+    setError('')
+    setExportNotice('')
+    try {
+      const XLSX = await import('xlsx')
+      const columns = queryColumnsRaw
+      const rows = queryRowsLocal.map((row) => {
+        const record = recordFromColumns(columns, row)
+        const changes = staged[queryIdentityFor(record).rowKey]?.changes ?? {}
+        return columns.map((name, index) =>
+          Object.prototype.hasOwnProperty.call(changes, name)
+            ? (changes[name] ?? null)
+            : (row[index] ?? null),
+        )
+      })
+      const worksheet = XLSX.utils.aoa_to_sheet([columns, ...rows])
+      const base = (queryTable?.table ?? queryResult.table ?? 'query-result').replace(
+        /[\\/:*?"<>|\s]+/g,
+        '-',
+      )
+      const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')
+      const filename = `${base}-${stamp}.${kind}`
+      if (kind === 'csv') {
+        const csv = `\uFEFF${XLSX.utils.sheet_to_csv(worksheet)}`
+        downloadBlob(new Blob([csv], { type: 'text/csv;charset=utf-8' }), filename)
+      } else {
+        const workbook = XLSX.utils.book_new()
+        XLSX.utils.book_append_sheet(workbook, worksheet, 'Data')
+        const bytes = XLSX.write(workbook, { type: 'array', bookType: 'xlsx' }) as ArrayBuffer
+        downloadBlob(
+          new Blob([bytes], {
+            type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+          }),
+          filename,
+        )
+      }
+      setExportNotice(
+        `Exported ${rows.length} ${rows.length === 1 ? 'row' : 'rows'} to ${filename}.`,
+      )
+    } catch (exportError) {
+      setError(errorMessage(exportError))
+    } finally {
+      setExporting('')
+    }
+  }
 
   return (
     <section className="panel data-browser">
@@ -861,6 +964,11 @@ export function DataBrowser({
           {commitNotice}
         </p>
       )}
+      {exportNotice !== '' && (
+        <p className="result-message" role="status">
+          {exportNotice}
+        </p>
+      )}
 
       {queryMode ? (
         <>
@@ -875,7 +983,7 @@ export function DataBrowser({
               {queryResult.rowCount ?? queryRowsLocal.length}{' '}
               {(queryResult.rowCount ?? queryRowsLocal.length) === 1 ? 'row' : 'rows'} ·{' '}
               {queryResult.durationMs} ms
-              {queryResult.truncated === true && ' (showing the first 1,000 rows)'}
+              {queryRowsLocal.length < totalQueryRows && ' (scroll down to load more rows)'}
             </p>
             {canGoBack && (
               <button type="button" className="btn-ghost" onClick={onBack}>
@@ -883,9 +991,28 @@ export function DataBrowser({
                 Back
               </button>
             )}
-            <a className="download-link" href={queryCsvHref} download="query-result.csv">
-              Download CSV
-            </a>
+            <BusyButton
+              type="button"
+              className="btn-ghost"
+              onClick={() => void handleExport('csv')}
+              disabled={exporting !== ''}
+              busy={exporting === 'csv'}
+              progressLabel="Export CSV progress"
+            >
+              <Icon name="download" />
+              {exporting === 'csv' ? 'Exporting...' : 'Export CSV'}
+            </BusyButton>
+            <BusyButton
+              type="button"
+              className="btn-ghost"
+              onClick={() => void handleExport('xlsx')}
+              disabled={exporting !== ''}
+              busy={exporting === 'xlsx'}
+              progressLabel="Export Excel progress"
+            >
+              <Icon name="table" />
+              {exporting === 'xlsx' ? 'Exporting...' : 'Export Excel'}
+            </BusyButton>
           </div>
           <ResultGrid
             rowNumbers
@@ -1048,12 +1175,16 @@ export function DataBrowser({
               {queryTable === null &&
                 queryResult.entity !== undefined &&
                 ` · ${queryResult.entity}`}
-              {` · Showing ${visibleQueryRows.length} of ${queryRowsLocal.length} rows${
-                visibleQueryRows.length < queryRowsLocal.length
+              {` · Showing ${visibleQueryRows.length} of ${totalQueryRows} rows${
+                visibleQueryRows.length < queryRowsLocal.length ||
+                queryRowsLocal.length < totalQueryRows
                   ? ' — scroll to load more'
                   : ''
               }`}
             </span>
+            {loadingMore && (
+              <span className="data-footer-loading">Loading more…</span>
+            )}
             {saving && <span className="data-footer-loading">Saving…</span>}
             {stagedCount > 0 && (
               <span className="data-footer-pending">

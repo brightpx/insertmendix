@@ -388,6 +388,91 @@ export function capSelectRows(
 }
 
 /**
+ * Rewrites a SELECT into one `limit`-sized page at `offset`, so a result
+ * larger than the page can be fetched lazily in chunks (the first page at
+ * run time, later pages as the grid scrolls) while the response still
+ * reports the true total. A user TOP/LIMIT caps the total (and the page
+ * shrinks near it); ORDER BY is preserved (OFFSET/FETCH goes after it on
+ * SQL Server, LIMIT/OFFSET at the end on PostgreSQL). Returns null for
+ * shapes that cannot be rewritten safely (TOP PERCENT/WITH TIES, an
+ * existing OFFSET/FETCH), where the caller falls back to capSelectRows.
+ */
+export function pageSelectRows(
+  sql: string,
+  dialect: 'postgres' | 'sqlserver',
+  offset: number,
+  limit: number,
+): { sql: string; limit: number } | null {
+  const trimmed = sql.trim().replace(/;\s*$/, '');
+  if (dialect === 'sqlserver') {
+    if (
+      /\bTOP\s*\(?\s*\d+\s*\)?\s+PERCENT\b/i.test(trimmed) ||
+      /\bWITH\s+TIES\b/i.test(trimmed) ||
+      /\bOFFSET\s+\d+\s+ROWS?\b/i.test(trimmed)
+    ) {
+      return null;
+    }
+    let cap: number | null = null;
+    let core = trimmed;
+    const top = /\bTOP\s*\(?\s*(\d+)\s*\)?/i.exec(core);
+    if (top !== null) {
+      cap = Number.parseInt(top[1]!, 10);
+      core = core.replace(/\bTOP\s*\(?\s*\d+\s*\)?\s*/i, '');
+    }
+    const effective = cap === null ? limit : Math.max(0, Math.min(limit, cap - offset));
+    const orderBy = /\bORDER\s+BY\b/i.test(core) ? '' : ' ORDER BY (SELECT NULL)';
+    return {
+      sql: `${core}${orderBy} OFFSET ${offset} ROWS FETCH NEXT ${effective} ROWS ONLY`,
+      limit: effective,
+    };
+  }
+  if (/\bFETCH\s+(FIRST|NEXT)\b/i.test(trimmed) || /\bOFFSET\s+\d+/i.test(trimmed)) {
+    return null;
+  }
+  let cap: number | null = null;
+  let core = trimmed;
+  const limitMatch = /\bLIMIT\s+(\d+|ALL)\b/i.exec(core);
+  if (limitMatch !== null) {
+    if (limitMatch[1]!.toUpperCase() !== 'ALL') cap = Number.parseInt(limitMatch[1]!, 10);
+    core = core.replace(/\bLIMIT\s+(?:\d+|ALL)\b/i, '');
+  }
+  const effective = cap === null ? limit : Math.max(0, Math.min(limit, cap - offset));
+  return { sql: `${core.trimEnd()} LIMIT ${effective} OFFSET ${offset}`, limit: effective };
+}
+
+/**
+ * Wraps a SELECT to count its true row total (a user TOP/LIMIT still caps
+ * it). On SQL Server a trailing ORDER BY is dropped first: ORDER BY is
+ * not allowed inside a derived table (without TOP/OFFSET), and ordering
+ * does not affect a count. An ORDER BY inside a subquery is left alone —
+ * detected by the tail after it closing a parenthesis.
+ */
+export function countSelectRows(
+  sql: string,
+  dialect: 'postgres' | 'sqlserver' = 'sqlserver',
+): string {
+  let trimmed = sql.trim().replace(/;\s*$/, '');
+  if (dialect === 'sqlserver') {
+    const matches = [...trimmed.matchAll(/\bORDER\s+BY\b/gi)];
+    const last = matches.at(-1);
+    if (last !== undefined && last.index !== undefined) {
+      const tail = trimmed.slice(last.index);
+      let depth = 0;
+      let trailing = true;
+      for (const ch of tail) {
+        if (ch === '(') depth += 1;
+        else if (ch === ')') {
+          depth -= 1;
+          if (depth < 0) trailing = false;
+        }
+      }
+      if (trailing && depth === 0) trimmed = trimmed.slice(0, last.index).trimEnd();
+    }
+  }
+  return `SELECT COUNT(*) AS __total FROM (${trimmed}) AS __count_sub`;
+}
+
+/**
  * Data Browser + SQL Console endpoints on the existing session connection.
  *
  * Every table/column name used in generated SQL comes from the database's
@@ -600,18 +685,75 @@ export function createConsoleRouter({ sessions }: ConsoleRouterOptions): Router 
 
       const startedAt = Date.now();
       if (readOnly) {
+        // Results come back in 1000-row pages: the first page runs with the
+        // query, later pages ({offset}) load as the grid scrolls to the
+        // bottom. rowCount on the first page is the true total (counted in
+        // the database), so the grid can show "Showing X of N rows" for the
+        // real N even when N > 1000.
         const limit = 1000;
-        const cappedSql = capSelectRows(sql, db.dialect, limit);
-        const rawRows = await db.query<Record<string, unknown>>(cappedSql);
-        const rows = rawRows.slice(0, limit);
-        const columns = rows.length > 0 ? Object.keys(rows[0]!) : [];
+        const offset = readCount(body.offset, 0, 0, 1_000_000);
+        const page =
+          firstWord === 'SELECT' ? pageSelectRows(sql, db.dialect, offset, limit) : null;
+
+        if (page === null && offset > 0) {
+          // This SQL shape cannot be paged; there is nothing beyond page 1.
+          res.json({
+            kind: 'select',
+            columns: [],
+            rows: [],
+            rowCount: offset,
+            truncated: false,
+            durationMs: Date.now() - startedAt,
+          });
+          return;
+        }
+
+        let rawRows: Record<string, unknown>[];
+        let rowCount: number;
+        let truncated = false;
+        if (page !== null) {
+          rawRows = await db.query<Record<string, unknown>>(page.sql);
+          if (offset === 0) {
+            if (rawRows.length >= page.limit && page.limit >= limit) {
+              // A full page came back: count the true total in the database.
+              try {
+                const counted = await db.query<Record<string, unknown>>(
+                  countSelectRows(sql, db.dialect),
+                );
+                const total = Number(Object.values(counted[0] ?? {})[0]);
+                if (Number.isFinite(total)) {
+                  rowCount = total;
+                  truncated = total > rawRows.length;
+                } else {
+                  rowCount = rawRows.length;
+                  truncated = true;
+                }
+              } catch {
+                rowCount = rawRows.length;
+                truncated = true;
+              }
+            } else {
+              rowCount = rawRows.length;
+            }
+          } else {
+            rowCount = offset + rawRows.length;
+            truncated = page.limit > 0 && rawRows.length >= page.limit;
+          }
+        } else {
+          const cappedSql = capSelectRows(sql, db.dialect, limit);
+          const fetched = await db.query<Record<string, unknown>>(cappedSql);
+          rawRows = fetched.slice(0, limit);
+          rowCount = fetched.length;
+          truncated =
+            cappedSql !== sql ? fetched.length >= limit : fetched.length > limit;
+        }
+        const columns = rawRows.length > 0 ? Object.keys(rawRows[0]!) : [];
         res.json({
           kind: 'select',
           columns,
-          rows: rows.map((row) => columns.map((column) => cellText(row[column]))),
-          rowCount: rawRows.length,
-          truncated:
-            cappedSql !== sql ? rawRows.length >= limit : rawRows.length > limit,
+          rows: rawRows.map((row) => columns.map((column) => cellText(row[column]))),
+          rowCount,
+          truncated,
           durationMs: Date.now() - startedAt,
         });
         return;

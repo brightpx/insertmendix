@@ -2336,3 +2336,23 @@ textarea:focus {
 .data-table tbody tr:nth-child(-n+10) {
   animation: lm-row-in 0.35s ease both;
 }
+
+/* Table text stays pure white in the dark theme — also right after a
+   re-run, with no entrance fade making fresh rows look dim/grey. */
+.app-shell:not([data-theme='light']) .data-table thead th,
+.app-shell:not([data-theme='light']) .data-table td,
+.app-shell:not([data-theme='light']) .data-table .data-cell.is-readonly {
+  color: #ffffff;
+}
+
+.app-shell:not([data-theme='light']) .data-table tbody tr:nth-child(-n+10) {
+  animation: none;
+}
+
+/* Saved-connections dropdown follows the light theme instead of staying
+   dark (its dark text was unreadable on the hardcoded dark panel). */
+.app-shell[data-theme='light'] .current-db-menu {
+  background: var(--panel-bg);
+  border-color: var(--border);
+  box-shadow: 0 12px 32px -12px rgba(24, 24, 27, 0.25);
+}

@@ -673,10 +673,15 @@ export interface ConsoleQueryResult {
   sql?: string
 }
 
-/** Runs one SQL statement; writes need the connected database's name typed. */
+/**
+ * Runs one SQL statement; writes need the connected database's name typed.
+ * `offset` fetches a later 1000-row page of a SELECT result (the Data
+ * Browser requests these as the grid scrolls past the loaded rows).
+ */
 export function runConsoleQuery(
   sql: string,
   confirmDatabaseName?: string,
+  offset?: number,
 ): Promise<ConsoleQueryResult> {
   return request<ConsoleQueryResult>('/console/query', {
     method: 'POST',
@@ -685,6 +690,7 @@ export function runConsoleQuery(
       ...(confirmDatabaseName === undefined || confirmDatabaseName === ''
         ? {}
         : { confirmDatabaseName }),
+      ...(offset === undefined || offset === 0 ? {} : { offset }),
     }),
   })
 }
