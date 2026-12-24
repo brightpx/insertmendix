@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import {
   connect,
   getEntities,
@@ -46,6 +46,23 @@ const LEGACY_SAVED_CONNECTIONS_KEY = 'insertmendix.savedConnections.v1'
 
 /** Which saved connection was active last, so a refresh can restore it. */
 const LAST_CONNECTION_KEY = 'insertmendix.activeConnection.v1'
+
+/** Header font-size control: default 13px (smaller than before), 11–18px range. */
+const FONT_SIZE_KEY = 'insertmendix.fontSize.v1'
+const DEFAULT_FONT_SIZE = 13
+const MIN_FONT_SIZE = 11
+const MAX_FONT_SIZE = 18
+
+function readFontSize(): number {
+  try {
+    const saved = Number(localStorage.getItem(FONT_SIZE_KEY))
+    return Number.isFinite(saved) && saved >= MIN_FONT_SIZE && saved <= MAX_FONT_SIZE
+      ? saved
+      : DEFAULT_FONT_SIZE
+  } catch {
+    return DEFAULT_FONT_SIZE
+  }
+}
 
 function readLastConnection(): string {
   try {
@@ -105,6 +122,15 @@ export function HomePage() {
   const [workspace, setWorkspace] = useState<Workspace>('data')
   const [databaseName, setDatabaseName] = useState('')
   const [sidebarCollapsed, setSidebarCollapsed] = useState(true)
+  const [fontSize, setFontSize] = useState<number>(readFontSize)
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(FONT_SIZE_KEY, String(fontSize))
+    } catch {
+      // Storage unavailable: the size still applies for this page.
+    }
+  }, [fontSize])
   const [dbMenuOpen, setDbMenuOpen] = useState(false)
   const [dialect, setDialect] = useState<Dialect | undefined>(undefined)
   // A SELECT result from the SQL Console, displayed in the Data Browser grid.
@@ -441,7 +467,10 @@ export function HomePage() {
         : databaseName
 
   return (
-    <div className="app-shell">
+    <div
+      className="app-shell"
+      style={{ '--app-font-size': `${fontSize}px` } as CSSProperties}
+    >
       <header className="app-topbar">
         <div className="topbar-left">
           <button
@@ -527,6 +556,29 @@ export function HomePage() {
                 </button>
               </div>
             )}
+          </div>
+          <div className="font-size-control">
+            <button
+              type="button"
+              className="font-size-btn"
+              aria-label="Decrease font size"
+              disabled={fontSize <= MIN_FONT_SIZE}
+              onClick={() => setFontSize((value) => Math.max(MIN_FONT_SIZE, value - 1))}
+            >
+              A-
+            </button>
+            <span className="font-size-value" aria-label={`Font size: ${fontSize}px`}>
+              {fontSize}px
+            </span>
+            <button
+              type="button"
+              className="font-size-btn"
+              aria-label="Increase font size"
+              disabled={fontSize >= MAX_FONT_SIZE}
+              onClick={() => setFontSize((value) => Math.min(MAX_FONT_SIZE, value + 1))}
+            >
+              A+
+            </button>
           </div>
           <nav className="app-menu" aria-label="Main menu">
           <button

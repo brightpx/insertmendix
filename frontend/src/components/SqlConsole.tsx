@@ -89,7 +89,7 @@ const editorTheme = EditorView.theme(
     },
     '.cm-content': {
       fontFamily: 'var(--mono)',
-      minHeight: '150px',
+      minHeight: '72px',
       padding: '10px 0',
       caretColor: '#7dd3fc',
     },
@@ -210,7 +210,7 @@ export function SqlConsole({
   const [editorHeight, setEditorHeight] = useState<number | null>(() => {
     try {
       const saved = Number(localStorage.getItem(EDITOR_HEIGHT_KEY))
-      return Number.isFinite(saved) && saved >= 72 && saved <= 640 ? saved : null
+      return Number.isFinite(saved) && saved >= 56 && saved <= 640 ? saved : null
     } catch {
       return null
     }
@@ -466,7 +466,7 @@ export function SqlConsole({
     const onMove = (moveEvent: MouseEvent) => {
       const next = Math.min(
         640,
-        Math.max(72, startHeight + moveEvent.clientY - startY),
+        Math.max(56, startHeight + moveEvent.clientY - startY),
       )
       setEditorHeight(next)
     }
@@ -585,38 +585,11 @@ export function SqlConsole({
           Auto-saved
         </span>
       </div>
-      <div className="form-field console-query-field">
-        <label htmlFor={queryFieldId}>SQL query</label>
-        <div
-          ref={containerRef}
-          className="sql-editor-host"
-          style={editorHeight === null ? undefined : { height: editorHeight }}
-        />
-        <div
-          className="sql-resize-handle"
-          role="separator"
-          aria-orientation="horizontal"
-          aria-label="Resize query editor"
-          title="Drag to resize the query editor"
-          tabIndex={0}
-          onMouseDown={startEditorResize}
-          onKeyDown={(event) => {
-            if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-              event.preventDefault()
-              const current =
-                editorHeight ??
-                containerRef.current?.getBoundingClientRect().height ??
-                150
-              const delta = event.key === 'ArrowDown' ? 16 : -16
-              setEditorHeight(Math.min(640, Math.max(72, current + delta)))
-            }
-          }}
-        />
-      </div>
-
-      <div className="console-actions">
+      <div className="console-query-row">
         <BusyButton
           type="button"
+          className="run-query-btn"
+          aria-label={running ? 'Running query' : hasSelection ? 'Run selection' : 'Run query'}
           title={hasSelection ? 'Run selection (Ctrl+Enter)' : 'Run query (Ctrl+Enter)'}
           onClick={() => void handleRun()}
           disabled={running || sql.trim() === ''}
@@ -625,8 +598,35 @@ export function SqlConsole({
           progressLabel="Query progress"
         >
           <Icon name="play" />
-          {running ? 'Running...' : hasSelection ? 'Run selection' : 'Run query'}
         </BusyButton>
+        <div className="form-field console-query-field">
+          <label htmlFor={queryFieldId}>SQL query</label>
+          <div
+            ref={containerRef}
+            className="sql-editor-host"
+            style={editorHeight === null ? undefined : { height: editorHeight }}
+          />
+          <div
+            className="sql-resize-handle"
+            role="separator"
+            aria-orientation="horizontal"
+            aria-label="Resize query editor"
+            title="Drag to resize the query editor"
+            tabIndex={0}
+            onMouseDown={startEditorResize}
+            onKeyDown={(event) => {
+              if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+                event.preventDefault()
+                const current =
+                  editorHeight ??
+                  containerRef.current?.getBoundingClientRect().height ??
+                  150
+                const delta = event.key === 'ArrowDown' ? 16 : -16
+                setEditorHeight(Math.min(640, Math.max(56, current + delta)))
+              }
+            }}
+          />
+        </div>
       </div>
 
       {error !== '' && (

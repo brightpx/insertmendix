@@ -2082,3 +2082,67 @@ textarea:focus {
   padding: 2px 6px;
   line-height: 1.45;
 }
+
+/* Header font-size control + smaller default query box. */
+.app-shell {
+  font-size: var(--app-font-size, 13px);
+}
+
+.data-table {
+  font-size: calc(var(--app-font-size, 13px) - 1px);
+}
+
+.font-size-control {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.font-size-btn {
+  padding: 5px 8px;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.font-size-value {
+  min-width: 38px;
+  text-align: center;
+  font-size: 12px;
+  font-family: var(--mono);
+  color: var(--text-h);
+}
+
+.workspace-data .sql-editor-host .cm-content {
+  min-height: 64px;
+}
+
+/* Icon-only Run button docked to the left of the query box. */
+.console-query-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.console-query-row .console-query-field {
+  flex: 1;
+  min-width: 0;
+  margin-bottom: 0;
+}
+
+.run-query-btn {
+  flex: none;
+  width: 40px;
+  height: 40px;
+  margin-top: 21px;
+  padding: 0;
+  border-radius: 9px;
+}
+
+.run-query-btn .btn-icon {
+  width: 17px;
+  height: 17px;
+}
+
+.console-query-row .run-query-btn {
+  width: 40px;
+}

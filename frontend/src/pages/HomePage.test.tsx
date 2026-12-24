@@ -550,6 +550,25 @@ describe('HomePage', () => {
     expect(chip()?.textContent).toContain('mendix')
   })
 
+  it('defaults to a smaller font size and lets the header buttons adjust it', async () => {
+    mockFetch({})
+    const { container } = render(<HomePage />)
+
+    expect(screen.getByLabelText('Font size: 13px')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Decrease font size' })).toBeEnabled()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Increase font size' }))
+    expect(screen.getByLabelText('Font size: 14px')).toBeInTheDocument()
+    expect(localStorage.getItem('insertmendix.fontSize.v1')).toBe('14')
+    expect(
+      container.querySelector('.app-shell')?.getAttribute('style'),
+    ).toContain('--app-font-size: 14px')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Decrease font size' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Decrease font size' }))
+    expect(screen.getByLabelText('Font size: 12px')).toBeInTheDocument()
+  })
+
   it('lets the topbar database chip open a menu to pick another saved database', async () => {
     const entry = (name: string, database: string, host: string) => ({
       name,
