@@ -261,11 +261,6 @@ export function BulkImportPanel({ entity, databaseName, systemUserId: systemUser
             label="Preview rows pages"
           />
 
-          <p className="warning-message">
-            Stop the Mendix app before importing: the runtime allocates ids from the same object
-            sequence, so importing while it runs risks id collisions. The whole file is imported
-            in one transaction and rolled back on any failure.
-          </p>
 
           <SystemUserPicker
             id={userIdFieldId}

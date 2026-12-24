@@ -34,7 +34,7 @@ describe('DataBrowser', () => {
     )
     render(<DataBrowser databaseName="mendix" />)
 
-    expect(screen.getByText(/Run a query in the SQL Console above/)).toBeInTheDocument()
+    expect(screen.getByText(/No result yet/)).toBeInTheDocument()
     expect(screen.queryByLabelText('Table')).not.toBeInTheDocument()
     expect(screen.queryByRole('columnheader', { name: 'Actions' })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Delete' })).toBeDisabled()

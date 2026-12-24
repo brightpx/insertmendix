@@ -59,8 +59,8 @@ describe('PatchPanel', () => {
     expect(screen.getByText('wrong-short-id')).toBeInTheDocument()
     expect(screen.getByText('222')).toBeInTheDocument()
     expect(screen.getByText(/3 rows/)).toBeInTheDocument()
-    // The user is warned before Execute, not after.
-    expect(screen.getByText(/Stop the Mendix app/)).toBeInTheDocument()
+    // No permanent warning boxes: guidance only appears as an error.
+    expect(screen.queryByText(/Stop the Mendix app/)).not.toBeInTheDocument()
 
     const execute = screen.getByRole('button', { name: 'Execute' })
     expect(execute).toBeDisabled()

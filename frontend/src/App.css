@@ -1983,3 +1983,56 @@ textarea:focus {
   min-height: 220px;
   max-height: none;
 }
+
+/* Compact chrome: slimmer header/cards so the working area gets more room. */
+.app-topbar {
+  padding: 10px 12px;
+}
+
+.home-layout {
+  padding: 12px 12px 16px;
+  gap: 16px;
+}
+
+.panel {
+  padding: 12px 14px;
+  margin-bottom: 12px;
+}
+
+.panel h2 {
+  font-size: 16px;
+  margin-bottom: 8px;
+}
+
+.insert-hint {
+  margin: 2px 0 8px;
+}
+
+.result-message {
+  margin: 8px 0 2px;
+}
+
+.error-message {
+  margin-top: 8px;
+}
+
+.data-toolbar {
+  margin-bottom: 8px;
+}
+
+.data-query-actions {
+  margin-bottom: 6px;
+}
+
+.sql-tabs {
+  margin-bottom: 8px;
+  padding-bottom: 6px;
+}
+
+.home-page.workspace-data {
+  height: calc(100svh - 92px);
+}
+
+.workspace-data .sql-editor-host .cm-content {
+  min-height: 96px;
+}

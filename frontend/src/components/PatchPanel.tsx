@@ -192,11 +192,6 @@ export function PatchPanel({ entity, databaseName }: PatchPanelProps) {
             />
           )}
 
-          <p className="warning-message">
-            Stop the Mendix app before patching: the runtime allocates ids from the same object
-            sequence. An id still referenced by a foreign key cannot be patched - the database
-            refuses the intermediate state and the patch is rolled back.
-          </p>
 
           <div className="form-field">
             <label htmlFor={confirmFieldId}>Confirm database name</label>

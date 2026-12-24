@@ -238,10 +238,6 @@ export function PatchSqlPanel({ databaseName }: PatchSqlPanelProps) {
           </a>
 
           <h3>Execute (optional)</h3>
-          <p className="warning-message">
-            Stop the Mendix app before executing: the runtime allocates ids from the same object
-            sequence. The whole file runs in one transaction and is rolled back on any failure.
-          </p>
           <div className="form-field">
             <label htmlFor={confirmFieldId}>Confirm database name</label>
             <input

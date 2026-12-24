@@ -661,20 +661,6 @@ export function DataBrowser({
   return (
     <section className="panel data-browser">
       <h2>Data Browser</h2>
-      <p className="insert-hint">
-        {queryMode ? (
-          queryEditable ? (
-            <>
-              SQL query result below — double-click a cell to edit it, then press{' '}
-              <strong>Commit changes</strong>; click a row to select it for <strong>Delete</strong>.
-            </>
-          ) : (
-            <>SQL query result below.</>
-          )
-        ) : (
-          <>Run a query in the SQL Console above — its result appears here and can be edited.</>
-        )}
-      </p>
 
       <div className="data-toolbar">
         <div className="data-actions">

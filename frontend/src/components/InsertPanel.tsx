@@ -365,10 +365,6 @@ export function InsertPanel({
           aria-labelledby={directTabId}
           className="tab-panel direct-panel"
         >
-          <p className="warning-message">
-            Stop the Mendix app before inserting: the runtime allocates ids from the same object
-            sequence, so inserting while it runs risks id collisions.
-          </p>
 
           <SystemUserPicker
             id={userIdFieldId}
