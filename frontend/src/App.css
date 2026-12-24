@@ -1580,18 +1580,6 @@ textarea:focus {
   flex: 0 1 auto;
 }
 
-.data-footer-hscroll {
-  flex: 1 1 180px;
-  min-width: 140px;
-  height: 18px;
-  overflow-x: auto;
-  overflow-y: hidden;
-}
-
-.data-footer-hscroll-spacer {
-  height: 1px;
-}
-
 /* Data Browser rows: zebra striping + brighter text for readability. */
 .data-table thead th {
   background: #16233f;
@@ -1666,11 +1654,6 @@ textarea:focus {
   min-width: 0;
 }
 
-.data-footer-hscroll {
-  flex: none;
-  width: 100%;
-}
-
 /* Footer embedded in the Data Browser card: sticks to the card's bottom
    edge while the page scrolls through its rows. */
 .data-browser {
@@ -1713,7 +1696,75 @@ textarea:focus {
   border-spacing: 0;
 }
 
-/* Horizontal scrollbar sits above the footer status text. */
-.data-footer-hscroll {
-  order: -1;
+
+.data-page-size {
+  margin-bottom: 0;
+  width: 118px;
+}
+
+.data-page-size input {
+  width: 100%;
+  box-sizing: border-box;
+  font: inherit;
+  font-size: 12px;
+  padding: 5px 8px;
+}
+
+/* App header stays fixed at the top while the page scrolls. */
+.app-topbar {
+  position: sticky;
+  top: 0;
+  z-index: 50;
+  padding-bottom: 14px;
+  border-bottom: 1px solid rgba(38, 54, 89, 0.65);
+  background: rgba(7, 13, 26, 0.88);
+  backdrop-filter: blur(12px);
+}
+
+/* Stronger row colours: high-contrast text and clearer zebra bands. */
+.data-table thead th {
+  background: #1d2f57;
+  color: #ffffff;
+}
+
+.data-table thead th .data-type {
+  color: #a9c3ee;
+}
+
+.data-table th,
+.data-table td {
+  border-bottom-color: #33507e;
+}
+
+.data-table tbody tr:nth-child(odd) {
+  background: rgba(147, 183, 255, 0.14);
+}
+
+.data-table tbody tr:nth-child(even) {
+  background: rgba(2, 6, 18, 0.3);
+}
+
+.data-table tbody tr:hover {
+  background: rgba(56, 189, 248, 0.2);
+}
+
+.data-table td {
+  color: #eef4ff;
+}
+
+.data-cell.is-readonly {
+  color: #b7c9e6;
+}
+
+.cell-null {
+  color: #9db1d1;
+}
+
+.data-table td.row-number {
+  background: #16294f;
+  color: #a9c3ee;
+}
+
+.data-table tbody tr:nth-child(odd) td.row-number {
+  background: #1d3560;
 }

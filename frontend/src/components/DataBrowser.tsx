@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type FormEvent, type UIEvent } from 'react'
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import {
   commitConsoleChanges,
   deleteConsoleRow,
@@ -33,8 +33,8 @@ function csvCell(value: string | null): string {
   return /[",\r\n]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value
 }
 
-const PAGE_SIZE = 20
-const QUERY_BATCH = 20
+const DEFAULT_PAGE_SIZE = 10
+const MAX_PAGE_SIZE = 200
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
@@ -86,20 +86,23 @@ export function DataBrowser({
 }: DataBrowserProps) {
   const tableSelectId = useId()
   const filterFieldId = useId()
+  const pageSizeId = useId()
 
   const [data, setData] = useState<ConsoleRowsPage | null>(null)
   const [page, setPage] = useState(1)
   const sentinelRef = useRef<HTMLDivElement | null>(null)
   const tableScrollRef = useRef<HTMLDivElement | null>(null)
-  const footerScrollRef = useRef<HTMLDivElement | null>(null)
-  const [tableScrollWidth, setTableScrollWidth] = useState(0)
 
   // A SELECT result from the console replaces the browse grid; its rows are
   // kept locally so committed cell edits can be applied in place.
   const queryMode = queryResult?.kind === 'select'
   const queryEntity = queryMode ? queryResult.entity : undefined
   const [queryRowsLocal, setQueryRowsLocal] = useState<(string | null)[][]>([])
-  const [queryVisibleCount, setQueryVisibleCount] = useState(QUERY_BATCH)
+  const [queryVisibleCount, setQueryVisibleCount] = useState(DEFAULT_PAGE_SIZE)
+  // Rows loaded per batch (browse page / query slice); user-settable, default 10.
+  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE)
+  const [pageSizeInput, setPageSizeInput] = useState(String(DEFAULT_PAGE_SIZE))
+  const pageSizeRef = useRef(DEFAULT_PAGE_SIZE)
   const [queryTable, setQueryTable] = useState<ConsoleTable | null>(null)
   const [sort, setSort] = useState('')
   const [dir, setDir] = useState<'asc' | 'desc'>('asc')
@@ -123,7 +126,7 @@ export function DataBrowser({
 
   // A new console result starts from its first rows with no staged edits.
   useEffect(() => {
-    setQueryVisibleCount(QUERY_BATCH)
+    setQueryVisibleCount(pageSizeRef.current)
     setQueryRowsLocal(
       queryResult?.kind === 'select' ? (queryResult.rows ?? []).map((row) => [...row]) : [],
     )
@@ -138,15 +141,35 @@ export function DataBrowser({
   useEffect(() => {
     if (!queryMode || queryEntity === undefined || databaseName === '') return
     let cancelled = false
-    getConsoleTable(queryEntity)
-      .then((table) => {
+    let timer: ReturnType<typeof setTimeout> | undefined
+    let attempts = 0
+    // A failed metadata load (e.g. session reconnecting) must not leave the
+    // result permanently read-only: fall back to the rows endpoint (it
+    // returns the same metadata) and retry a few times before giving up.
+    async function loadMetadata() {
+      attempts += 1
+      try {
+        const table = await getConsoleTable(queryEntity!)
         if (!cancelled) setQueryTable(table)
-      })
-      .catch(() => {
-        if (!cancelled) setQueryTable(null)
-      })
+        return
+      } catch {
+        // fall through to the rows endpoint / retry below
+      }
+      try {
+        const page = await getConsoleRows(queryEntity!, { page: 1, pageSize: 1 })
+        if (!cancelled) setQueryTable(page)
+        return
+      } catch {
+        // fall through to retry
+      }
+      if (!cancelled && attempts < 4) {
+        timer = setTimeout(loadMetadata, 600 * attempts)
+      }
+    }
+    void loadMetadata()
     return () => {
       cancelled = true
+      if (timer !== undefined) clearTimeout(timer)
     }
   }, [queryMode, queryEntity, databaseName])
 
@@ -155,7 +178,7 @@ export function DataBrowser({
     let cancelled = false
     getConsoleRows(entity, {
       page,
-      pageSize: PAGE_SIZE,
+      pageSize,
       ...(sort === '' ? {} : { sort, dir }),
       ...(search === '' ? {} : { search }),
     })
@@ -188,7 +211,7 @@ export function DataBrowser({
     return () => {
       cancelled = true
     }
-  }, [entity, databaseName, page, sort, dir, search, reloadKey])
+  }, [entity, databaseName, page, pageSize, sort, dir, search, reloadKey])
 
   const busy =
     loading || (data === null && entity !== '' && databaseName !== '' && error === '')
@@ -197,6 +220,17 @@ export function DataBrowser({
     setLoading(true)
     setError('')
     setCommitNotice('')
+  }
+
+  function handlePageSizeChange(value: string) {
+    setPageSizeInput(value)
+    const next = Number.parseInt(value, 10)
+    if (!Number.isInteger(next) || next < 1 || next > MAX_PAGE_SIZE) return
+    pageSizeRef.current = next
+    setPageSize(next)
+    setPage(1)
+    setQueryVisibleCount(next)
+    beginChange()
   }
 
   function reload() {
@@ -228,37 +262,6 @@ export function DataBrowser({
       setDir('asc')
     }
     setPage(1)
-  }
-
-  // Keep the table width (for the footer scrollbar spacer) current.
-  useEffect(() => {
-    let raf = 0
-    const sync = () => {
-      const el = tableScrollRef.current
-      if (el !== null) setTableScrollWidth(el.scrollWidth)
-    }
-    raf = requestAnimationFrame(sync)
-    window.addEventListener('resize', sync)
-    return () => {
-      cancelAnimationFrame(raf)
-      window.removeEventListener('resize', sync)
-    }
-  }, [data, queryRowsLocal.length, queryMode, queryResult])
-
-  function handleTableScroll(event: UIEvent<HTMLDivElement>) {
-    const el = event.currentTarget
-    setTableScrollWidth(el.scrollWidth)
-    const footer = footerScrollRef.current
-    if (footer !== null && footer.scrollLeft !== el.scrollLeft) {
-      footer.scrollLeft = el.scrollLeft
-    }
-  }
-
-  function handleFooterScroll(event: UIEvent<HTMLDivElement>) {
-    const el = tableScrollRef.current
-    if (el !== null && el.scrollLeft !== event.currentTarget.scrollLeft) {
-      el.scrollLeft = event.currentTarget.scrollLeft
-    }
   }
 
   function startCell(
@@ -536,7 +539,7 @@ export function DataBrowser({
         if (queryMode) {
           if (queryVisibleCount < queryRowsLocal.length) {
             setQueryVisibleCount((count) =>
-              Math.min(count + QUERY_BATCH, queryRowsLocal.length),
+              Math.min(count + pageSize, queryRowsLocal.length),
             )
           }
         } else if (data !== null && !loading && data.rows.length < data.total) {
@@ -548,7 +551,7 @@ export function DataBrowser({
     )
     observer.observe(sentinel)
     return () => observer.disconnect()
-  }, [queryMode, queryVisibleCount, queryRowsLocal.length, data, loading])
+  }, [queryMode, queryVisibleCount, queryRowsLocal.length, data, loading, pageSize])
 
   if (databaseName === '') {
     return (
@@ -663,6 +666,18 @@ export function DataBrowser({
         </form>
 
         <div className="data-actions">
+          <div className="form-field data-page-size">
+            <label htmlFor={pageSizeId}>Rows per page</label>
+            <input
+              id={pageSizeId}
+              type="number"
+              min={1}
+              max={MAX_PAGE_SIZE}
+              value={pageSizeInput}
+              onChange={(event) => handlePageSizeChange(event.target.value)}
+              onBlur={() => setPageSizeInput(String(pageSize))}
+            />
+          </div>
           <button
             type="button"
             onClick={() => {
@@ -770,7 +785,6 @@ export function DataBrowser({
             rowNumbers
             framed
             scrollRef={tableScrollRef}
-            onScroll={handleTableScroll}
             afterTable={<div ref={sentinelRef} className="infinite-sentinel" aria-hidden="true" />}
             className="console-result"
             columns={queryGridColumns}
@@ -910,7 +924,6 @@ export function DataBrowser({
             rowNumbers
             framed
             scrollRef={tableScrollRef}
-            onScroll={handleTableScroll}
             afterTable={<div ref={sentinelRef} className="infinite-sentinel" aria-hidden="true" />}
             columns={data.columns}
             rows={data.rows.map((row) =>
@@ -1080,17 +1093,6 @@ export function DataBrowser({
               {stagedCount} unsaved {stagedCount === 1 ? 'change' : 'changes'}
             </span>
           )}
-          </div>
-          <div
-            className="data-footer-hscroll"
-            ref={footerScrollRef}
-            onScroll={handleFooterScroll}
-            title="Scroll the table horizontally"
-          >
-            <div
-              className="data-footer-hscroll-spacer"
-              style={{ width: tableScrollWidth > 0 ? `${tableScrollWidth}px` : undefined }}
-            />
           </div>
         </div>
       )}

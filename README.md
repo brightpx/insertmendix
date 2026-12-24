@@ -87,9 +87,9 @@ component and the existing connection session (PostgreSQL and SQL Server):
   like browsed rows. Write statements (INSERT/UPDATE/DELETE/DDL) run directly
   in a transaction.
 - **Data Browser**: pick any table, scroll through rows (20 at a time,
-  auto-loaded as you reach the bottom) with a leading row-number column and
-  a fixed footer (table, shown/total rows, pending edits, plus a horizontal
-  scrollbar synced with the wide grid) that stays visible while scrolling,
+  auto-loaded as you reach the bottom of its framed grid) with a leading
+  row-number column and a footer embedded in the card (table, shown/total
+  rows, pending edits) that sticks to the card's bottom while scrolling,
   search across all columns, sort by clicking a column,
   click cells to stage edits and
   **Commit changes** (or **Discard changes**), **Add row**, and **Delete** with

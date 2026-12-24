@@ -365,7 +365,7 @@ describe('DataBrowser', () => {
     })
   })
 
-  it('loads 20 rows first and appends the next batch when the sentinel is seen', async () => {
+  it('loads 10 rows first (default) and appends the next batch when the sentinel is seen', async () => {
     const allRows = Array.from({ length: 45 }, (_, index) => ({
       id: String(index + 1),
       name: `r${index}`,
@@ -416,21 +416,28 @@ describe('DataBrowser', () => {
       />,
     )
 
-    expect(await screen.findByText('r19')).toBeInTheDocument()
-    expect(screen.queryByText('r20')).not.toBeInTheDocument()
-    expect(screen.getByText(/Showing 20 of 45 rows/)).toBeInTheDocument()
+    expect(screen.getByLabelText('Rows per page')).toHaveValue(10)
+    expect(await screen.findByText('r9')).toBeInTheDocument()
+    expect(screen.queryByText('r10')).not.toBeInTheDocument()
+    expect(screen.getByText(/Showing 10 of 45 rows/)).toBeInTheDocument()
     const firstBody = JSON.parse(
       String((fetchMock.mock.calls[0]![1] as RequestInit).body),
     ) as { page: number; pageSize: number }
-    expect(firstBody).toEqual(expect.objectContaining({ page: 1, pageSize: 20 }))
+    expect(firstBody).toEqual(expect.objectContaining({ page: 1, pageSize: 10 }))
 
     trigger?.()
-    expect(await screen.findByText('r39')).toBeInTheDocument()
-    expect(screen.queryByText('r40')).not.toBeInTheDocument()
-    expect(screen.getByText(/Showing 40 of 45 rows/)).toBeInTheDocument()
+    expect(await screen.findByText('r19')).toBeInTheDocument()
+    expect(screen.queryByText('r20')).not.toBeInTheDocument()
+    expect(screen.getByText(/Showing 20 of 45 rows/)).toBeInTheDocument()
 
     trigger?.()
-    expect(await screen.findByText('r44')).toBeInTheDocument()
-    expect(screen.getByText(/Showing 45 of 45 rows/)).toBeInTheDocument()
+    expect(await screen.findByText('r29')).toBeInTheDocument()
+    expect(screen.getByText(/Showing 30 of 45 rows/)).toBeInTheDocument()
+
+    // Typing a different rows-per-page restarts from the first batch of that size.
+    fireEvent.change(screen.getByLabelText('Rows per page'), { target: { value: '5' } })
+    expect(await screen.findByText(/Showing 5 of 45 rows/)).toBeInTheDocument()
+    expect(screen.getByText('r4')).toBeInTheDocument()
+    expect(screen.queryByText('r5')).not.toBeInTheDocument()
   })
 })
