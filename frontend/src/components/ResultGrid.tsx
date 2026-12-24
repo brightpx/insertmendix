@@ -1,0 +1,134 @@
+import type { ReactNode } from 'react'
+
+export interface ResultGridColumn {
+  name: string
+  dataType?: string
+  primaryKey?: boolean
+}
+
+export interface ResultGridProps {
+  columns: readonly ResultGridColumn[]
+  /** Cell values as strings; null renders as NULL. */
+  rows: readonly (readonly (string | null)[])[]
+  /** Stable key per row (defaults to the row index). */
+  rowKey?: (row: readonly (string | null)[], rowIndex: number) => string | number
+  /** When given, header cells become sort buttons for these columns. */
+  sort?: string
+  dir?: 'asc' | 'desc'
+  onSort?: (column: string) => void
+  /** Custom cell content (e.g. click-to-edit); replaces the plain value. */
+  renderCell?: (args: {
+    row: readonly (string | null)[]
+    rowIndex: number
+    column: ResultGridColumn
+    columnIndex: number
+    value: string | null
+  }) => ReactNode
+  /** Extra classes for a cell (e.g. editable/dirty states). */
+  cellClassName?: (args: {
+    row: readonly (string | null)[]
+    rowIndex: number
+    column: ResultGridColumn
+    columnIndex: number
+    value: string | null
+  }) => string | undefined
+  /** Extra row rendered before the data rows (the Data Browser add-row form). */
+  extraRow?: ReactNode
+  /** Row actions rendered in a trailing cell; the header shows "Actions". */
+  renderActions?: (row: readonly (string | null)[], rowIndex: number) => ReactNode
+  /** Click handler for cells (e.g. click-to-edit in the Data Browser). */
+  onCellClick?: (args: {
+    row: readonly (string | null)[]
+    rowIndex: number
+    column: ResultGridColumn
+    columnIndex: number
+    value: string | null
+  }) => void
+  className?: string
+}
+
+/**
+ * The one result grid shared by the Data Browser (editable, paged rows) and
+ * the SQL Console (read-only query results): same table styling, NULL
+ * rendering and horizontal scrolling in both places.
+ */
+export function ResultGrid({
+  columns,
+  rows,
+  rowKey,
+  sort,
+  dir,
+  onSort,
+  renderCell,
+  cellClassName,
+  extraRow,
+  renderActions,
+  onCellClick,
+  className,
+}: ResultGridProps) {
+  return (
+    <div className="table-scroll">
+      <table className={`data-table${className ? ` ${className}` : ''}`}>
+        <thead>
+          <tr>
+            {columns.map((column, columnIndex) => (
+              <th key={`${column.name}-${columnIndex}`}>
+                {onSort !== undefined ? (
+                  <button
+                    type="button"
+                    className="data-sort"
+                    onClick={() => onSort(column.name)}
+                  >
+                    <span>{column.name}</span>
+                    {sort === column.name && <span>{dir === 'asc' ? ' ▲' : ' ▼'}</span>}
+                  </button>
+                ) : (
+                  column.name
+                )}
+                {column.dataType !== undefined && (
+                  <span className="data-type">{column.dataType}</span>
+                )}
+              </th>
+            ))}
+            {renderActions !== undefined && <th>Actions</th>}
+          </tr>
+        </thead>
+        <tbody>
+          {extraRow}
+          {rows.map((row, rowIndex) => (
+            <tr key={rowKey?.(row, rowIndex) ?? rowIndex}>
+              {columns.map((column, columnIndex) => {
+                const value = row[columnIndex] ?? null
+                return (
+                  <td
+                    key={`${column.name}-${columnIndex}`}
+                    className={cellClassName?.({ row, rowIndex, column, columnIndex, value })}
+                    title={
+                      !column.primaryKey && onCellClick !== undefined ? 'Click to edit' : undefined
+                    }
+                    onClick={
+                      onCellClick === undefined
+                        ? undefined
+                        : () => onCellClick({ row, rowIndex, column, columnIndex, value })
+                    }
+                  >
+                    {renderCell !== undefined ? (
+                      renderCell({ row, rowIndex, column, columnIndex, value })
+                    ) : value === null ? (
+                      <span className="cell-null">NULL</span>
+                    ) : (
+                      value
+                    )}
+                  </td>
+                )
+              })}
+              {renderActions !== undefined && (
+                <td className="data-row-actions">{renderActions(row, rowIndex)}</td>
+              )}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  )
+}

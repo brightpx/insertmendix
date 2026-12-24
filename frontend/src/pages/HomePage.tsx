@@ -98,7 +98,7 @@ function loadLegacyConnections(): SavedConnection[] {
  * entity's attributes, the rows being edited and the system user id - so a new
  * connection or entity always starts from an empty editor.
  */
-type Workspace = 'insert' | 'data' | 'sql'
+type Workspace = 'insert' | 'data'
 
 export function HomePage() {
   const [workspace, setWorkspace] = useState<Workspace>('insert')
@@ -391,15 +391,6 @@ export function HomePage() {
             <Icon name="table" />
             Data Browser
           </button>
-          <button
-            type="button"
-            className={workspace === 'sql' ? 'is-active' : ''}
-            aria-pressed={workspace === 'sql'}
-            onClick={() => setWorkspace('sql')}
-          >
-            <Icon name="terminal" />
-            SQL Console
-          </button>
         </nav>
       </header>
       <div className="home-layout">
@@ -477,17 +468,16 @@ export function HomePage() {
           )}
 
           {workspace === 'data' && (
-            <DataBrowser
-              key={selectedEntity}
-              entity={selectedEntity}
-              entities={entities}
-              onSelectEntity={handleEntitySelected}
-              databaseName={databaseName}
-            />
-          )}
-
-          {workspace === 'sql' && (
-            <SqlConsole databaseName={databaseName} entities={entities} dialect={dialect} />
+            <>
+              <SqlConsole databaseName={databaseName} entities={entities} dialect={dialect} />
+              <DataBrowser
+                key={selectedEntity}
+                entity={selectedEntity}
+                entities={entities}
+                onSelectEntity={handleEntitySelected}
+                databaseName={databaseName}
+              />
+            </>
           )}
         </main>
       </div>

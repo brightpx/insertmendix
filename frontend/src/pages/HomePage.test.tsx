@@ -435,21 +435,22 @@ describe('HomePage', () => {
     expect(await screen.findByRole('button', { name: 'Connect now' })).toBeInTheDocument()
   })
 
-  it('switches between the Insert, Data Browser and SQL Console menus', () => {
+  it('switches between the Insert and Data Browser/SQL Console menus', () => {
     mockFetch({})
     render(<HomePage />)
 
     expect(screen.getByRole('heading', { name: 'insertmendix' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'SQL Console' })).not.toBeInTheDocument()
+
     fireEvent.click(screen.getByRole('button', { name: 'Data Browser' }))
     expect(screen.getByRole('heading', { name: 'Data Browser' })).toBeInTheDocument()
-    expect(screen.getByText('Connect to a database first.')).toBeInTheDocument()
-
-    fireEvent.click(screen.getByRole('button', { name: 'SQL Console' }))
+    // The SQL Console lives on the same page, above the browser grid.
     expect(screen.getByRole('heading', { name: 'SQL Console' })).toBeInTheDocument()
-    expect(screen.getByText('Connect to a database first.')).toBeInTheDocument()
+    expect(screen.getAllByText('Connect to a database first.')).toHaveLength(2)
 
     fireEvent.click(screen.getByRole('button', { name: 'Insert' }))
     expect(screen.getByRole('heading', { name: 'insertmendix' })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'SQL Console' })).not.toBeInTheDocument()
   })
 
   it('closes the connection popup with Cancel, the close button, backdrop and Escape', () => {

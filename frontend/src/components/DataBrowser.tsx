@@ -8,6 +8,7 @@ import {
   type EntitySummary,
 } from '../api/client'
 import { Icon } from './Icon'
+import { ResultGrid } from './ResultGrid'
 import { Pager } from './Pager'
 
 export interface DataBrowserProps {
@@ -143,7 +144,7 @@ export function DataBrowser({ entity, entities, onSelectEntity, databaseName }: 
     setPage(1)
   }
 
-  function startCell(row: Record<string, string | null>, column: { name: string; primaryKey: boolean }) {
+  function startCell(row: Record<string, string | null>, column: { name: string; primaryKey?: boolean }) {
     if (data === null || column.primaryKey || adding || saving) return
     if (data.primaryKeys.length === 0) return
     setActiveCell({ rowKey: keyOf(data, row), column: column.name })
@@ -386,153 +387,140 @@ export function DataBrowser({ entity, entities, onSelectEntity, databaseName }: 
             {data.primaryKeys.length === 0 && ' · no primary key (read-only)'}
           </p>
 
-          <div className="table-scroll">
-            <table className="data-table">
-              <thead>
-                <tr>
+          <ResultGrid
+            columns={data.columns}
+            rows={data.rows.map((row) =>
+              data.columns.map((column) => row[column.name] ?? null),
+            )}
+            rowKey={(_row, rowIndex) => keyOf(data, data.rows[rowIndex]!)}
+            sort={sort}
+            dir={dir}
+            onSort={toggleSort}
+            cellClassName={({ rowIndex, column }) => {
+              const row = data.rows[rowIndex]!
+              const rowKey = keyOf(data, row)
+              const hasStaged = Object.prototype.hasOwnProperty.call(
+                staged[rowKey]?.changes ?? {},
+                column.name,
+              )
+              return [
+                'data-cell',
+                column.primaryKey || !editable ? 'is-readonly' : 'is-editable',
+                hasStaged ? 'is-dirty' : '',
+              ]
+                .filter(Boolean)
+                .join(' ')
+            }}
+            onCellClick={({ rowIndex, column }) =>
+              startCell(data.rows[rowIndex]!, column)
+            }
+            renderCell={({ rowIndex, column }) => {
+              const row = data.rows[rowIndex]!
+              const rowKey = keyOf(data, row)
+              const rowNumber = pageStart + rowIndex + 1
+              const rowChanges = staged[rowKey]?.changes ?? {}
+              const hasStaged = Object.prototype.hasOwnProperty.call(
+                rowChanges,
+                column.name,
+              )
+              const display = hasStaged ? rowChanges[column.name] : row[column.name]
+              const isActive =
+                activeCell?.rowKey === rowKey && activeCell.column === column.name
+              if (isActive) {
+                return (
+                  <input
+                    autoFocus
+                    aria-label={`${column.name} row ${rowNumber}`}
+                    value={display ?? ''}
+                    onChange={(event) => updateCell(row, column.name, event.target.value)}
+                    onBlur={() => setActiveCell(null)}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Enter') setActiveCell(null)
+                      if (event.key === 'Escape') {
+                        event.preventDefault()
+                        revertCell(row, column.name)
+                      }
+                    }}
+                  />
+                )
+              }
+              return display === null || display === undefined ? (
+                <span className="cell-null">NULL</span>
+              ) : (
+                display
+              )
+            }}
+            extraRow={
+              adding ? (
+                <tr className="data-new-row">
                   {data.columns.map((column) => (
-                    <th key={column.name}>
-                      <button
-                        type="button"
-                        className="data-sort"
-                        onClick={() => toggleSort(column.name)}
-                      >
-                        <span>{column.name}</span>
-                        {sort === column.name && <span>{dir === 'asc' ? ' ▲' : ' ▼'}</span>}
-                      </button>
-                      <span className="data-type">{column.dataType}</span>
-                    </th>
-                  ))}
-                  <th>Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {adding && (
-                  <tr className="data-new-row">
-                    {data.columns.map((column) => (
-                      <td key={column.name}>
-                        <input
-                          aria-label={`${column.name} new row`}
-                          value={newRow[column.name] ?? ''}
-                          onChange={(event) =>
-                            setNewRow((current) => ({
-                              ...current,
-                              [column.name]: event.target.value,
-                            }))
-                          }
-                        />
-                      </td>
-                    ))}
-                    <td className="data-row-actions">
-                      <button type="button" onClick={() => void insertRow()} disabled={saving}>
-                        <Icon name="save" />
-                        Save
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setAdding(false)
-                          setNewRow({})
-                        }}
-                        disabled={saving}
-                      >
-                        <Icon name="x" />
-                        Cancel
-                      </button>
+                    <td key={column.name}>
+                      <input
+                        aria-label={`${column.name} new row`}
+                        value={newRow[column.name] ?? ''}
+                        onChange={(event) =>
+                          setNewRow((current) => ({
+                            ...current,
+                            [column.name]: event.target.value,
+                          }))
+                        }
+                      />
                     </td>
-                  </tr>
-                )}
-
-                {data.rows.map((row, rowIndex) => {
-                  const rowKey = keyOf(data, row)
-                  const rowNumber = pageStart + rowIndex + 1
-                  const rowChanges = staged[rowKey]?.changes ?? {}
-                  return (
-                    <tr key={rowKey}>
-                      {data.columns.map((column) => {
-                        const isActive =
-                          activeCell?.rowKey === rowKey && activeCell.column === column.name
-                        const hasStaged = Object.prototype.hasOwnProperty.call(
-                          rowChanges,
-                          column.name,
-                        )
-                        const display = hasStaged ? rowChanges[column.name] : row[column.name]
-                        const className = [
-                          'data-cell',
-                          column.primaryKey || !editable ? 'is-readonly' : 'is-editable',
-                          hasStaged ? 'is-dirty' : '',
-                        ]
-                          .filter(Boolean)
-                          .join(' ')
-                        return (
-                          <td
-                            key={column.name}
-                            className={className}
-                            onClick={() => startCell(row, column)}
-                            title={column.primaryKey ? undefined : 'Click to edit'}
-                          >
-                            {isActive ? (
-                              <input
-                                autoFocus
-                                aria-label={`${column.name} row ${rowNumber}`}
-                                value={display ?? ''}
-                                onChange={(event) =>
-                                  updateCell(row, column.name, event.target.value)
-                                }
-                                onBlur={() => setActiveCell(null)}
-                                onKeyDown={(event) => {
-                                  if (event.key === 'Enter') setActiveCell(null)
-                                  if (event.key === 'Escape') {
-                                    event.preventDefault()
-                                    revertCell(row, column.name)
-                                  }
-                                }}
-                              />
-                            ) : display === null || display === undefined ? (
-                              <span className="cell-null">NULL</span>
-                            ) : (
-                              display
-                            )}
-                          </td>
-                        )
-                      })}
-                      <td className="data-row-actions">
-                        {pendingDelete === rowKey ? (
-                          <>
-                            <button
-                              type="button"
-                              onClick={() => void confirmDelete(row)}
-                              disabled={saving}
-                            >
-                              <Icon name="trash" />
-                              Confirm delete
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setPendingDelete(null)}
-                              disabled={saving}
-                            >
-                              <Icon name="x" />
-                              Cancel
-                            </button>
-                          </>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => setPendingDelete(rowKey)}
-                            disabled={!editable || saving || adding}
-                          >
-                            <Icon name="trash" />
-                            Delete
-                          </button>
-                        )}
-                      </td>
-                    </tr>
-                  )
-                })}
-              </tbody>
-            </table>
-          </div>
+                  ))}
+                  <td className="data-row-actions">
+                    <button type="button" onClick={() => void insertRow()} disabled={saving}>
+                      <Icon name="save" />
+                      Save
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAdding(false)
+                        setNewRow({})
+                      }}
+                      disabled={saving}
+                    >
+                      <Icon name="x" />
+                      Cancel
+                    </button>
+                  </td>
+                </tr>
+              ) : undefined
+            }
+            renderActions={(_row, rowIndex) => {
+              const row = data.rows[rowIndex]!
+              const rowKey = keyOf(data, row)
+              return pendingDelete === rowKey ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => void confirmDelete(row)}
+                    disabled={saving}
+                  >
+                    <Icon name="trash" />
+                    Confirm delete
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPendingDelete(null)}
+                    disabled={saving}
+                  >
+                    <Icon name="x" />
+                    Cancel
+                  </button>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setPendingDelete(rowKey)}
+                  disabled={!editable || saving || adding}
+                >
+                  <Icon name="trash" />
+                  Delete
+                </button>
+              )
+            }}
+          />
 
           {data.rows.length === 0 && !adding && <p className="insert-hint">No rows found.</p>}
 

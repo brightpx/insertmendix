@@ -8,7 +8,9 @@ import {
   type SQLDialect,
 } from '@codemirror/lang-sql'
 import { Compartment, EditorState, type Extension } from '@codemirror/state'
+import { HighlightStyle, syntaxHighlighting } from '@codemirror/language'
 import { EditorView, placeholder } from '@codemirror/view'
+import { tags } from '@lezer/highlight'
 import { basicSetup } from 'codemirror'
 import {
   getConsoleTable,
@@ -24,6 +26,7 @@ import {
   resolveEntityForName,
   WORD_BEFORE_DOT,
 } from '../sqlSuggestions'
+import { ResultGrid } from './ResultGrid'
 import { BusyButton } from './BusyButton'
 import { Icon } from './Icon'
 
@@ -46,6 +49,22 @@ function csvCell(value: string | null): string {
   if (value === null) return ''
   return /[",\r\n]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value
 }
+
+/** Token colours tuned to the midnight palette (sky keywords, soft greens). */
+const midnightHighlight = HighlightStyle.define([
+  { tag: tags.keyword, color: '#38bdf8', fontWeight: '600' },
+  { tag: tags.string, color: '#86efac' },
+  { tag: tags.number, color: '#fdba74' },
+  { tag: tags.comment, color: '#64748b', fontStyle: 'italic' },
+  { tag: tags.typeName, color: '#a5b4fc' },
+  { tag: tags.variableName, color: '#dbeafe' },
+  { tag: tags.propertyName, color: '#7dd3fc' },
+  { tag: tags.function(tags.variableName), color: '#818cf8' },
+  { tag: tags.literal, color: '#c4b5fd' },
+  { tag: tags.operator, color: '#8ea2c0' },
+  { tag: tags.punctuation, color: '#8ea2c0' },
+  { tag: tags.meta, color: '#94a3b8' },
+])
 
 /** Midnight editor theme inside the app's dark palette. */
 const editorTheme = EditorView.theme(
@@ -195,6 +214,7 @@ export function SqlConsole({
         doc: sqlRef.current,
         extensions: [
           basicSetup,
+          syntaxHighlighting(midnightHighlight),
           languageCompartment.current.of(languageExtensions()),
           placeholder('SELECT * FROM ...'),
           EditorView.contentAttributes.of({
@@ -326,32 +346,11 @@ export function SqlConsole({
             {result.truncated === true && ' (showing the first 1,000 rows)'}
           </p>
           {(result.columns?.length ?? 0) > 0 && (
-            <div className="table-scroll">
-              <table className="data-table console-result">
-                <thead>
-                  <tr>
-                    {result.columns!.map((column, index) => (
-                      <th key={`${column}-${index}`}>{column}</th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {(result.rows ?? []).map((row, rowIndex) => (
-                    <tr key={rowIndex}>
-                      {row.map((cell, cellIndex) =>
-                        cell === null ? (
-                          <td key={cellIndex}>
-                            <span className="cell-null">NULL</span>
-                          </td>
-                        ) : (
-                          <td key={cellIndex}>{cell}</td>
-                        ),
-                      )}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <ResultGrid
+              className="console-result"
+              columns={result.columns!.map((name) => ({ name }))}
+              rows={result.rows ?? []}
+            />
           )}
           <div className="console-download">
             <a className="download-link" href={downloadHref} download="query-result.csv">
