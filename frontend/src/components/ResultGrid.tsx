@@ -54,6 +54,13 @@ export interface ResultGridProps {
   framed?: boolean
   /** Rendered inside the scroll container after the table (load sentinel). */
   afterTable?: ReactNode
+  /** Row key of the currently selected row (compared to `rowKey` output). */
+  selectedRowKey?: string | null
+  /** Clicking anywhere on a row selects it (row-level selection). */
+  onRowClick?: (args: {
+    row: readonly (string | null)[]
+    rowIndex: number
+  }) => void
 }
 
 /**
@@ -79,6 +86,8 @@ export function ResultGrid({
   onScroll,
   framed = false,
   afterTable,
+  selectedRowKey,
+  onRowClick,
 }: ResultGridProps) {
   return (
     <div
@@ -115,7 +124,16 @@ export function ResultGrid({
         <tbody>
           {extraRow}
           {rows.map((row, rowIndex) => (
-            <tr key={rowKey?.(row, rowIndex) ?? rowIndex}>
+            <tr
+              key={rowKey?.(row, rowIndex) ?? rowIndex}
+              className={
+                selectedRowKey != null &&
+                String(rowKey?.(row, rowIndex) ?? rowIndex) === selectedRowKey
+                  ? 'is-selected'
+                  : undefined
+              }
+              onClick={onRowClick === undefined ? undefined : () => onRowClick({ row, rowIndex })}
+            >
               {rowNumbers && <td className="row-number">{rowIndex + 1}</td>}
               {columns.map((column, columnIndex) => {
                 const value = row[columnIndex] ?? null

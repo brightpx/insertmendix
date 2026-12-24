@@ -602,7 +602,7 @@ export interface ConsoleRowsPage extends ConsoleTable {
 }
 
 export interface ConsoleRowKey {
-  [column: string]: string
+  [column: string]: string | null
 }
 
 /** Reads a table's physical columns and primary key. */

@@ -63,6 +63,88 @@ function textCast(db: MendixDb): string {
   return db.dialect === 'postgres' ? 'TEXT' : 'NVARCHAR(MAX)';
 }
 
+/**
+ * Prefixes non-ASCII string literals with `N` for SQL Server: a plain
+ * `'สมชาย'` literal is read through the database code page and matches
+ * nothing, while `N'สมชาย'` compares as Unicode (1101 rows vs 0 in practice).
+ * Comments, bracketed/double-quoted identifiers and already-prefixed
+ * literals are left untouched.
+ */
+export function unicodeStringLiterals(sql: string): string {
+  let result = '';
+  let i = 0;
+  while (i < sql.length) {
+    const ch = sql[i]!;
+    if (ch === '-' && sql[i + 1] === '-') {
+      const end = sql.indexOf('\n', i);
+      if (end === -1) {
+        result += sql.slice(i);
+        break;
+      }
+      result += sql.slice(i, end + 1);
+      i = end + 1;
+      continue;
+    }
+    if (ch === '/' && sql[i + 1] === '*') {
+      const end = sql.indexOf('*/', i + 2);
+      if (end === -1) {
+        result += sql.slice(i);
+        break;
+      }
+      result += sql.slice(i, end + 2);
+      i = end + 2;
+      continue;
+    }
+    if (ch === '[' || ch === '"') {
+      const closer = ch === '[' ? ']' : '"';
+      let j = i + 1;
+      while (j < sql.length) {
+        if (sql[j] === closer) {
+          if (sql[j + 1] === closer) {
+            j += 2;
+            continue;
+          }
+          j += 1;
+          break;
+        }
+        j += 1;
+      }
+      result += sql.slice(i, j);
+      i = j;
+      continue;
+    }
+    if (ch === "'") {
+      let j = i + 1;
+      let closed = false;
+      while (j < sql.length) {
+        if (sql[j] === "'") {
+          if (sql[j + 1] === "'") {
+            j += 2;
+            continue;
+          }
+          closed = true;
+          j += 1;
+          break;
+        }
+        j += 1;
+      }
+      const literal = sql.slice(i, j);
+      const content = closed ? literal.slice(1, -1) : literal.slice(1);
+      const alreadyUnicode =
+        i > 0 &&
+        (sql[i - 1] === 'N' || sql[i - 1] === 'n') &&
+        (i < 2 || !/[\w$]/.test(sql[i - 2]!));
+      result +=
+        !alreadyUnicode && /[^\x00-\x7F]/.test(content) ? `N${literal}` : literal;
+      i = j;
+      continue;
+    }
+    result += ch;
+    i += 1;
+  }
+  return result;
+}
+
 function escapeLike(value: string): string {
   return value.replace(/[\\%_]/g, (char) => `\\${char}`);
 }
@@ -166,24 +248,56 @@ function readKey(
   table: ConsoleTable,
   body: Record<string, unknown>,
 ): { columns: ConsoleColumn[]; params: unknown[] } {
-  if (table.primaryKeys.length === 0) {
-    throw new ConsoleRequestError('This table has no primary key; rows are read-only', 400);
-  }
   const key = asRecord(body.key);
   if (key === undefined) throw new ConsoleRequestError('key is required');
   const columns: ConsoleColumn[] = [];
   const params: unknown[] = [];
-  for (const pkName of table.primaryKeys) {
-    const column = columnOf(table, pkName);
-    if (column === undefined) continue;
-    const raw = key[column.name] ?? key[pkName];
-    if (typeof raw !== 'string') {
-      throw new ConsoleRequestError(`key.${column.name} must be a string`);
+  if (table.primaryKeys.length > 0) {
+    for (const pkName of table.primaryKeys) {
+      const column = columnOf(table, pkName);
+      if (column === undefined) continue;
+      const raw = key[column.name] ?? key[pkName];
+      if (typeof raw !== 'string') {
+        throw new ConsoleRequestError(`key.${column.name} must be a string`);
+      }
+      columns.push(column);
+      params.push(coerceValue(column, raw));
+    }
+    return { columns, params };
+  }
+  // No primary key: identify the row by all provided column values
+  // (whole-row match; NULL values become IS NULL in the WHERE clause).
+  for (const [name, raw] of Object.entries(key)) {
+    const column = columnOf(table, name);
+    if (column === undefined) {
+      throw new ConsoleRequestError(`Unknown column "${name}" on table "${table.table}"`);
+    }
+    if (typeof raw !== 'string' && raw !== null) {
+      throw new ConsoleRequestError(`key.${name} must be a string or null`);
     }
     columns.push(column);
-    params.push(coerceValue(column, raw));
+    params.push(raw === null ? null : coerceValue(column, raw));
+  }
+  if (columns.length === 0) {
+    throw new ConsoleRequestError('key must contain at least one column');
   }
   return { columns, params };
+}
+
+/** WHERE fragments for a row key, appending non-NULL values to `params`. */
+function buildKeyWhere(
+  db: MendixDb,
+  key: { columns: ConsoleColumn[]; params: unknown[] },
+  params: unknown[],
+): string[] {
+  return key.columns.map((column, index) => {
+    const value = key.params[index];
+    if (value === null || value === undefined) {
+      return `${quoteIdent(db.dialect, column.name)} IS NULL`;
+    }
+    params.push(value);
+    return `${quoteIdent(db.dialect, column.name)} = ${placeholder(db.dialect, params.length)}`;
+  });
 }
 
 /** Maps physical columns to their metadata, rejecting names that do not exist. */
@@ -225,13 +339,7 @@ function buildUpdateSql(
   const params: unknown[] = values.raw.map((raw, index) =>
     coerceValue(values.columns[index]!, raw),
   );
-  const whereClauses: string[] = [];
-  key.columns.forEach((column, index) => {
-    params.push(key.params[index]);
-    whereClauses.push(
-      `${quoteIdent(db.dialect, column.name)} = ${placeholder(db.dialect, params.length)}`,
-    );
-  });
+  const whereClauses = buildKeyWhere(db, key, params);
   return {
     sql: `UPDATE ${quoteIdent(db.dialect, table.table)} SET ${sets.join(', ')} WHERE ${whereClauses.join(' AND ')}`,
     params,
@@ -429,12 +537,10 @@ export function createConsoleRouter({ sessions }: ConsoleRouterOptions): Router 
       if (body === undefined) throw new ConsoleRequestError('body must be a JSON object');
       const table = await readConsoleTable(db, readEntity(body));
       const key = readKey(table, body);
-      const clauses = key.columns.map(
-        (column, index) =>
-          `${quoteIdent(db.dialect, column.name)} = ${placeholder(db.dialect, index + 1)}`,
-      );
+      const deleteParams: unknown[] = [];
+      const clauses = buildKeyWhere(db, key, deleteParams);
       const sql = `DELETE FROM ${quoteIdent(db.dialect, table.table)} WHERE ${clauses.join(' AND ')}`;
-      const deleted = await db.execute(sql, key.params);
+      const deleted = await db.execute(sql, deleteParams);
       res.json({ deleted });
     } catch (error) {
       respondConsoleError(res, error, 'Could not write to the database');
@@ -447,8 +553,12 @@ export function createConsoleRouter({ sessions }: ConsoleRouterOptions): Router 
     try {
       const body = asRecord(req.body);
       if (body === undefined) throw new ConsoleRequestError('body must be a JSON object');
-      const sql = typeof body.sql === 'string' ? body.sql.trim() : '';
-      if (sql === '') throw new ConsoleRequestError('sql is required');
+      const typedSql = typeof body.sql === 'string' ? body.sql.trim() : '';
+      if (typedSql === '') throw new ConsoleRequestError('sql is required');
+      // SQL Server reads plain literals through the database code page, which
+      // mangles Thai text; N-prefixed literals compare as Unicode.
+      const sql =
+        db.dialect === 'sqlserver' ? unicodeStringLiterals(typedSql) : typedSql;
 
       const withoutComments = sql
         .replace(/^\s*(--[^\n]*\n|\/\*[\s\S]*?\*\/\s*)*/g, '')

@@ -170,4 +170,76 @@ describe('console API', () => {
     expect(write.body).toEqual(expect.objectContaining({ kind: 'write', affected: 1 }));
     expect(write.body).not.toHaveProperty('error');
   });
+
+  it('prefixes Thai string literals with N for SQL Server (plain literals match nothing)', async () => {
+    const { app, db } = await connectedApp();
+
+    const thai = await request(app)
+      .post('/api/console/query')
+      .set(header)
+      .send({ sql: "SELECT id, name FROM [customer] WHERE [name] = 'สมชาย'" });
+    expect(thai.status).toBe(200);
+    const thaiQuery = db.queries.find((query) => query.sql.includes('สมชาย'));
+    expect(thaiQuery?.sql).toContain("N'สมชาย'");
+    expect(thaiQuery?.sql).not.toContain("= 'สมชาย'");
+
+    const already = await request(app)
+      .post('/api/console/query')
+      .set(header)
+      .send({ sql: "SELECT id, name FROM [customer] WHERE [name] = N'สมชาย'" });
+    expect(already.status).toBe(200);
+    const alreadyQuery = db.queries.filter((query) => query.sql.includes('สมชาย')).at(-1);
+    expect(alreadyQuery?.sql).toContain("N'สมชาย'");
+    expect(alreadyQuery?.sql).not.toContain("NN'สมชาย'");
+
+    const ascii = await request(app)
+      .post('/api/console/query')
+      .set(header)
+      .send({ sql: "SELECT id, name FROM [customer] WHERE [name] = 'Ada'" });
+    expect(ascii.status).toBe(200);
+    const asciiQuery = db.queries.find((query) => query.sql.includes("'Ada'"));
+    expect(asciiQuery?.sql).toContain("= 'Ada'");
+    expect(asciiQuery?.sql).not.toContain("N'Ada'");
+  });
+
+  it('edits rows of a table without a primary key by whole-row match', async () => {
+    const db = fakeMendixDb(
+      new Map<SqlPattern, unknown[]>([
+        [/FROM mendixsystem\$entity\b/, [{ table_name: 'log' }]],
+        [
+          /FROM INFORMATION_SCHEMA\.COLUMNS/,
+          [
+            { column_name: 'id', data_type: 'bigint', is_nullable: 'YES' },
+            { column_name: 'name', data_type: 'nvarchar', is_nullable: 'YES' },
+            { column_name: 'note', data_type: 'nvarchar', is_nullable: 'YES' },
+          ],
+        ],
+        [/FROM INFORMATION_SCHEMA\.TABLE_CONSTRAINTS/, []],
+        [/^UPDATE \[log\]/, [{}]],
+      ]),
+      'sqlserver',
+      { database: 'mendix' },
+    );
+    const app = createApp({ connect: async () => db });
+    const connected = await request(app).post('/api/connect').set(header).send(connection);
+    expect(connected.status).toBe(200);
+
+    const res = await request(app)
+      .post('/api/console/commit')
+      .set(header)
+      .send({
+        entity: 'LogLine',
+        updates: [
+          { key: { id: '1', name: 'Ada', note: null }, changes: { name: 'Ada2' } },
+        ],
+      });
+
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ updated: 1, cells: 1 });
+    const update = db.queries.find((query) => query.sql.startsWith('UPDATE [log]'));
+    expect(update?.sql).toBe(
+      'UPDATE [log] SET [name] = @p1 WHERE [id] = @p2 AND [name] = @p3 AND [note] IS NULL',
+    );
+    expect(update?.params).toEqual(['Ada2', '1', 'Ada']);
+  });
 });

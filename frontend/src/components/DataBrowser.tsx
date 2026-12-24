@@ -57,6 +57,64 @@ function keyObjectPk(
   return Object.fromEntries(primaryKeys.map((pk) => [pk, rowValue(row, pk) ?? '']))
 }
 
+interface RowIdentity {
+  /** Stable local identity for staging (PK values, or every column value). */
+  rowKey: string
+  /** Backend row key: PK values, or all column values for PK-less rows. */
+  key: Record<string, string | null>
+  /** True when the key is the primary key (PK cells themselves are not edited). */
+  pkMode: boolean
+}
+
+/**
+ * Identifies a row for editing/commit. With a primary key present in the
+ * row, the key is the PK; otherwise the whole row (all given columns) is
+ * the key, so tables without a PK — and query results without the PK
+ * column — are editable too instead of read-only.
+ */
+function rowIdentityFor(args: {
+  primaryKeys: readonly string[]
+  resultColumns: readonly string[]
+  keyColumns?: readonly string[]
+  row: Record<string, string | null>
+}): RowIdentity {
+  const { primaryKeys, resultColumns, keyColumns, row } = args
+  const hasPk =
+    primaryKeys.length > 0 &&
+    primaryKeys.every((pk) =>
+      resultColumns.some((name) => name.toLowerCase() === pk.toLowerCase()),
+    )
+  if (hasPk) {
+    return {
+      rowKey: keyOfPk(primaryKeys, row),
+      key: keyObjectPk(primaryKeys, row),
+      pkMode: true,
+    }
+  }
+  const columns = keyColumns ?? resultColumns
+  return {
+    rowKey: JSON.stringify(resultColumns.map((name) => rowValue(row, name))),
+    key: Object.fromEntries(columns.map((name) => [name, rowValue(row, name)])),
+    pkMode: false,
+  }
+}
+
+/** Row identity against a known table: PK when present, else the result
+ * columns that exist on that table (whole-row match for commit). */
+function identityForTableRow(
+  table: { primaryKeys: readonly string[]; columns: readonly { name: string }[] },
+  resultColumns: readonly string[],
+  row: Record<string, string | null>,
+): RowIdentity {
+  const metaNames = new Set(table.columns.map((column) => column.name.toLowerCase()))
+  return rowIdentityFor({
+    primaryKeys: table.primaryKeys,
+    resultColumns,
+    keyColumns: resultColumns.filter((name) => metaNames.has(name.toLowerCase())),
+    row,
+  })
+}
+
 /** Turns a query result row (array form) into a column-name record. */
 function recordFromColumns(
   columns: readonly string[],
@@ -66,7 +124,7 @@ function recordFromColumns(
 }
 
 interface StagedRow {
-  key: Record<string, string>
+  key: Record<string, string | null>
   changes: Record<string, string>
 }
 
@@ -123,6 +181,7 @@ export function DataBrowser({
   const [adding, setAdding] = useState(false)
   const [newRow, setNewRow] = useState<Record<string, string>>({})
   const [pendingDelete, setPendingDelete] = useState<string | null>(null)
+  const [selectedRowKey, setSelectedRowKey] = useState<string | null>(null)
 
   // A new console result starts from its first rows with no staged edits.
   useEffect(() => {
@@ -134,6 +193,7 @@ export function DataBrowser({
     setStaged({})
     setActiveCell(null)
     setPendingDelete(null)
+    setSelectedRowKey(null)
   }, [queryResult])
 
   // The queried table's metadata (primary key, types) makes its result rows
@@ -189,12 +249,14 @@ export function DataBrowser({
           if (next.page === 1 || previous === null || previous.entity !== next.entity) {
             return next
           }
-          const seen = new Set(
-            previous.rows.map((row) => keyOfPk(next.primaryKeys, row)),
-          )
-          const appended = next.rows.filter(
-            (row) => !seen.has(keyOfPk(next.primaryKeys, row)),
-          )
+          const idOf = (row: Record<string, string | null>) =>
+            rowIdentityFor({
+              primaryKeys: next.primaryKeys,
+              resultColumns: next.columns.map((column) => column.name),
+              row,
+            }).rowKey
+          const seen = new Set(previous.rows.map(idOf))
+          const appended = next.rows.filter((row) => !seen.has(idOf(row)))
           return { ...next, rows: [...previous.rows, ...appended] }
         })
         setError('')
@@ -220,6 +282,8 @@ export function DataBrowser({
     setLoading(true)
     setError('')
     setCommitNotice('')
+    setSelectedRowKey(null)
+    setPendingDelete(null)
   }
 
   function handlePageSizeChange(value: string) {
@@ -265,13 +329,11 @@ export function DataBrowser({
   }
 
   function startCell(
-    row: Record<string, string | null>,
     column: { name: string; primaryKey?: boolean },
-    primaryKeys: readonly string[],
+    identity: RowIdentity,
   ) {
-    if (column.primaryKey || adding || saving) return
-    if (primaryKeys.length === 0) return
-    setActiveCell({ rowKey: keyOfPk(primaryKeys, row), column: column.name })
+    if ((identity.pkMode && column.primaryKey) || adding || saving) return
+    setActiveCell({ rowKey: identity.rowKey, column: column.name })
     setPendingDelete(null)
     setError('')
     setCommitNotice('')
@@ -281,11 +343,11 @@ export function DataBrowser({
     row: Record<string, string | null>,
     columnName: string,
     value: string,
-    primaryKeys: readonly string[],
+    identity: RowIdentity,
   ) {
-    const rowKey = keyOfPk(primaryKeys, row)
+    const rowKey = identity.rowKey
     setStaged((current) => {
-      const existing = current[rowKey] ?? { key: keyObjectPk(primaryKeys, row), changes: {} }
+      const existing = current[rowKey] ?? { key: identity.key, changes: {} }
       const changes = { ...existing.changes }
       const original = rowValue(row, columnName) ?? ''
       if (value === original) delete changes[columnName]
@@ -298,12 +360,8 @@ export function DataBrowser({
     setCommitNotice('')
   }
 
-  function revertCell(
-    row: Record<string, string | null>,
-    columnName: string,
-    primaryKeys: readonly string[],
-  ) {
-    const rowKey = keyOfPk(primaryKeys, row)
+  function revertCell(columnName: string, identity: RowIdentity) {
+    const rowKey = identity.rowKey
     setStaged((current) => {
       const existing = current[rowKey]
       if (existing === undefined) return current
@@ -416,16 +474,20 @@ export function DataBrowser({
       if (queryMode && queryTable !== null) {
         // Apply the committed values to the local query rows in place.
         const queryColumns = queryResult.columns ?? []
+        const canonicalKey = (key: Record<string, string | null>) =>
+          JSON.stringify(
+            Object.keys(key)
+              .sort()
+              .map((name) => [name.toLowerCase(), key[name] ?? null]),
+          )
         const pendingByKey = new Map(
-          pending.map((entry) => [
-            keyOfPk(queryTable.primaryKeys, entry.key),
-            entry.changes,
-          ]),
+          pending.map((entry) => [canonicalKey(entry.key), entry.changes]),
         )
         setQueryRowsLocal((rows) =>
           rows.map((row) => {
             const record = recordFromColumns(queryColumns, row)
-            const changes = pendingByKey.get(keyOfPk(queryTable.primaryKeys, record))
+            const identity = identityForTableRow(queryTable, queryColumns, record)
+            const changes = pendingByKey.get(canonicalKey(identity.key))
             if (changes === undefined) return row
             const nextRow = [...row]
             for (const [columnName, value] of Object.entries(changes)) {
@@ -453,20 +515,23 @@ export function DataBrowser({
   /** Deletes a row shown from a query result, from the queried table. */
   async function confirmDeleteQuery(row: Record<string, string | null>) {
     if (queryTable === null) return
-    const rowKey = keyOfPk(queryTable.primaryKeys, row)
+    const identity = identityForTableRow(queryTable, queryResult?.columns ?? [], row)
+    const rowKey = identity.rowKey
     setSaving(true)
     setError('')
     try {
-      await deleteConsoleRow(queryTable.entity, keyObjectPk(queryTable.primaryKeys, row))
+      await deleteConsoleRow(queryTable.entity, identity.key)
       setPendingDelete(null)
+      setSelectedRowKey(null)
       setActiveCell(null)
       setQueryRowsLocal((rows) =>
         rows.filter(
           (entry) =>
-            keyOfPk(
-              queryTable.primaryKeys,
+            identityForTableRow(
+              queryTable,
+              queryResult?.columns ?? [],
               recordFromColumns(queryResult?.columns ?? [], entry),
-            ) !== rowKey,
+            ).rowKey !== rowKey,
         ),
       )
       setStaged((current) => {
@@ -510,10 +575,16 @@ export function DataBrowser({
     setSaving(true)
     setError('')
     try {
-      await deleteConsoleRow(entity, keyObjectPk(data.primaryKeys, row))
+      const identity = rowIdentityFor({
+        primaryKeys: data.primaryKeys,
+        resultColumns: data.columns.map((column) => column.name),
+        row,
+      })
+      await deleteConsoleRow(entity, identity.key)
       setPendingDelete(null)
+      setSelectedRowKey(null)
       setActiveCell(null)
-      const rowKey = keyOfPk(data.primaryKeys, row)
+      const rowKey = identity.rowKey
       setStaged((current) => {
         if (!(rowKey in current)) return current
         const next = { ...current }
@@ -562,7 +633,13 @@ export function DataBrowser({
     )
   }
 
-  const editable = data !== null && data.primaryKeys.length > 0
+  const editable = data !== null
+  const browseIdentityFor = (row: Record<string, string | null>) =>
+    rowIdentityFor({
+      primaryKeys: data?.primaryKeys ?? [],
+      resultColumns: data?.columns.map((column) => column.name) ?? [],
+      row,
+    })
 
   // A SELECT result from the SQL Console replaces the browse grid below,
   // edited against the queried table's own metadata when it has one.
@@ -579,14 +656,38 @@ export function DataBrowser({
     }
   })
   const queryPrimaryKeys = queryTable?.primaryKeys ?? []
+  // Editable whenever the queried table is known and at least one result
+  // column belongs to it (PK key when the PK is in the result, otherwise a
+  // whole-row match) — no read-only mode for single-table results.
   const queryEditable =
     queryMode &&
     queryTable !== null &&
-    queryPrimaryKeys.length > 0 &&
-    queryPrimaryKeys.every((pk) =>
-      queryColumnsRaw.some((name) => name.toLowerCase() === pk.toLowerCase()),
+    queryGridColumns.some((column) => queryMetaByName.has(column.name.toLowerCase()))
+  const queryIdentityFor = (record: Record<string, string | null>) =>
+    identityForTableRow(
+      { primaryKeys: queryPrimaryKeys, columns: queryTable?.columns ?? [] },
+      queryColumnsRaw,
+      record,
     )
   const visibleQueryRows = queryRowsLocal.slice(0, queryVisibleCount)
+  const selectedBrowseRow =
+    selectedRowKey === null || data === null
+      ? undefined
+      : data.rows.find((row) => browseIdentityFor(row).rowKey === selectedRowKey)
+  const selectedQueryRecord =
+    selectedRowKey === null
+      ? undefined
+      : queryRowsLocal
+          .map((row) => recordFromColumns(queryColumnsRaw, row))
+          .find((record) => queryIdentityFor(record).rowKey === selectedRowKey)
+
+  async function handleConfirmDeleteSelected() {
+    if (queryMode) {
+      if (selectedQueryRecord !== undefined) await confirmDeleteQuery(selectedQueryRecord)
+    } else if (selectedBrowseRow !== undefined) {
+      await confirmDelete(selectedBrowseRow)
+    }
+  }
   const queryCsvHref =
     queryMode && queryResult.columns !== undefined
       ? `data:text/csv;charset=utf-8,${encodeURIComponent(
@@ -610,7 +711,7 @@ export function DataBrowser({
             </>
           ) : (
             <>
-              SQL query result below (read-only; this result has no editable primary key). Press{' '}
+              SQL query result below. Press{' '}
               <strong>Back to browse</strong> to return to editing the selected table.
             </>
           )
@@ -678,6 +779,42 @@ export function DataBrowser({
               onBlur={() => setPageSizeInput(String(pageSize))}
             />
           </div>
+          {pendingDelete !== null && pendingDelete === selectedRowKey ? (
+            <>
+              <button
+                type="button"
+                onClick={() => void handleConfirmDeleteSelected()}
+                disabled={saving}
+              >
+                <Icon name="trash" />
+                Confirm delete
+              </button>
+              <button
+                type="button"
+                onClick={() => setPendingDelete(null)}
+                disabled={saving}
+              >
+                <Icon name="x" />
+                Cancel
+              </button>
+            </>
+          ) : (
+            <button
+              type="button"
+              onClick={() => {
+                if (selectedRowKey !== null) setPendingDelete(selectedRowKey)
+              }}
+              disabled={
+                selectedRowKey === null ||
+                saving ||
+                adding ||
+                (queryMode ? !queryEditable : !editable)
+              }
+            >
+              <Icon name="trash" />
+              Delete
+            </button>
+          )}
           <button
             type="button"
             onClick={() => {
@@ -789,28 +926,26 @@ export function DataBrowser({
             className="console-result"
             columns={queryGridColumns}
             rows={visibleQueryRows}
-            rowKey={
-              queryEditable
-                ? (_row, rowIndex) =>
-                    keyOfPk(
-                      queryPrimaryKeys,
-                      recordFromColumns(queryColumnsRaw, visibleQueryRows[rowIndex]!),
-                    )
-                : undefined
+            rowKey={(_row, rowIndex) =>
+              queryIdentityFor(recordFromColumns(queryColumnsRaw, visibleQueryRows[rowIndex]!))
+                .rowKey
             }
             cellClassName={({ rowIndex, column }) => {
               const record = recordFromColumns(
                 queryColumnsRaw,
                 visibleQueryRows[rowIndex]!,
               )
-              const rowKey = keyOfPk(queryPrimaryKeys, record)
+              const identity = queryIdentityFor(record)
+              const rowKey = identity.rowKey
               const hasStaged = Object.prototype.hasOwnProperty.call(
                 staged[rowKey]?.changes ?? {},
                 column.name,
               )
               return [
                 'data-cell',
-                column.primaryKey || !queryEditable ? 'is-readonly' : 'is-editable',
+                (identity.pkMode && column.primaryKey) || !queryEditable
+                  ? 'is-readonly'
+                  : 'is-editable',
                 hasStaged ? 'is-dirty' : '',
               ]
                 .filter(Boolean)
@@ -820,9 +955,10 @@ export function DataBrowser({
               queryEditable
                 ? ({ rowIndex, column }) =>
                     startCell(
-                      recordFromColumns(queryColumnsRaw, visibleQueryRows[rowIndex]!),
                       column,
-                      queryPrimaryKeys,
+                      queryIdentityFor(
+                        recordFromColumns(queryColumnsRaw, visibleQueryRows[rowIndex]!),
+                      ),
                     )
                 : undefined
             }
@@ -831,7 +967,8 @@ export function DataBrowser({
                 queryColumnsRaw,
                 visibleQueryRows[rowIndex]!,
               )
-              const rowKey = keyOfPk(queryPrimaryKeys, record)
+              const identity = queryIdentityFor(record)
+              const rowKey = identity.rowKey
               const rowChanges = staged[rowKey]?.changes ?? {}
               const hasStaged = Object.prototype.hasOwnProperty.call(
                 rowChanges,
@@ -849,14 +986,14 @@ export function DataBrowser({
                     aria-label={`${column.name} row ${rowIndex + 1}`}
                     value={display ?? ''}
                     onChange={(event) =>
-                      updateCell(record, column.name, event.target.value, queryPrimaryKeys)
+                      updateCell(record, column.name, event.target.value, identity)
                     }
                     onBlur={() => setActiveCell(null)}
                     onKeyDown={(event) => {
                       if (event.key === 'Enter') setActiveCell(null)
                       if (event.key === 'Escape') {
                         event.preventDefault()
-                        revertCell(record, column.name, queryPrimaryKeys)
+                        revertCell(column.name, identity)
                       }
                     }}
                   />
@@ -868,46 +1005,14 @@ export function DataBrowser({
                 display
               )
             }}
-            renderActions={
-              queryEditable
-                ? (_row, rowIndex) => {
-                    const record = recordFromColumns(
-                      queryColumnsRaw,
-                      visibleQueryRows[rowIndex]!,
-                    )
-                    const rowKey = keyOfPk(queryPrimaryKeys, record)
-                    return pendingDelete === rowKey ? (
-                      <>
-                        <button
-                          type="button"
-                          onClick={() => void confirmDeleteQuery(record)}
-                          disabled={saving}
-                        >
-                          <Icon name="trash" />
-                          Confirm delete
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setPendingDelete(null)}
-                          disabled={saving}
-                        >
-                          <Icon name="x" />
-                          Cancel
-                        </button>
-                      </>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => setPendingDelete(rowKey)}
-                        disabled={saving}
-                      >
-                        <Icon name="trash" />
-                        Delete
-                      </button>
-                    )
-                  }
-                : undefined
-            }
+            selectedRowKey={selectedRowKey}
+            onRowClick={({ rowIndex }) => {
+              const identity = queryIdentityFor(
+                recordFromColumns(queryColumnsRaw, visibleQueryRows[rowIndex]!),
+              )
+              setSelectedRowKey(identity.rowKey)
+              setPendingDelete(null)
+            }}
           />
         </>
       ) : entity === '' ? (
@@ -917,7 +1022,6 @@ export function DataBrowser({
           <p className="insert-hint">
             {data.entity} · table {data.table} · {data.total}{' '}
             {data.total === 1 ? 'row' : 'rows'}
-            {data.primaryKeys.length === 0 && ' · no primary key (read-only)'}
           </p>
 
           <ResultGrid
@@ -929,31 +1033,35 @@ export function DataBrowser({
             rows={data.rows.map((row) =>
               data.columns.map((column) => row[column.name] ?? null),
             )}
-            rowKey={(_row, rowIndex) => keyOfPk(data.primaryKeys, data.rows[rowIndex]!)}
+            rowKey={(_row, rowIndex) => browseIdentityFor(data.rows[rowIndex]!).rowKey}
             sort={sort}
             dir={dir}
             onSort={toggleSort}
             cellClassName={({ rowIndex, column }) => {
               const row = data.rows[rowIndex]!
-              const rowKey = keyOfPk(data.primaryKeys, row)
+              const identity = browseIdentityFor(row)
+              const rowKey = identity.rowKey
               const hasStaged = Object.prototype.hasOwnProperty.call(
                 staged[rowKey]?.changes ?? {},
                 column.name,
               )
               return [
                 'data-cell',
-                column.primaryKey || !editable ? 'is-readonly' : 'is-editable',
+                (identity.pkMode && column.primaryKey) || !editable
+                  ? 'is-readonly'
+                  : 'is-editable',
                 hasStaged ? 'is-dirty' : '',
               ]
                 .filter(Boolean)
                 .join(' ')
             }}
             onCellClick={({ rowIndex, column }) =>
-              startCell(data.rows[rowIndex]!, column, data.primaryKeys)
+              startCell(column, browseIdentityFor(data.rows[rowIndex]!))
             }
             renderCell={({ rowIndex, column }) => {
               const row = data.rows[rowIndex]!
-              const rowKey = keyOfPk(data.primaryKeys, row)
+              const identity = browseIdentityFor(row)
+              const rowKey = identity.rowKey
               const rowNumber = rowIndex + 1
               const rowChanges = staged[rowKey]?.changes ?? {}
               const hasStaged = Object.prototype.hasOwnProperty.call(
@@ -970,14 +1078,14 @@ export function DataBrowser({
                     aria-label={`${column.name} row ${rowNumber}`}
                     value={display ?? ''}
                     onChange={(event) =>
-                      updateCell(row, column.name, event.target.value, data.primaryKeys)
+                      updateCell(row, column.name, event.target.value, identity)
                     }
                     onBlur={() => setActiveCell(null)}
                     onKeyDown={(event) => {
                       if (event.key === 'Enter') setActiveCell(null)
                       if (event.key === 'Escape') {
                         event.preventDefault()
-                        revertCell(row, column.name, data.primaryKeys)
+                        revertCell(column.name, identity)
                       }
                     }}
                   />
@@ -1026,38 +1134,11 @@ export function DataBrowser({
                 </tr>
               ) : undefined
             }
-            renderActions={(_row, rowIndex) => {
-              const row = data.rows[rowIndex]!
-              const rowKey = keyOfPk(data.primaryKeys, row)
-              return pendingDelete === rowKey ? (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => void confirmDelete(row)}
-                    disabled={saving}
-                  >
-                    <Icon name="trash" />
-                    Confirm delete
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setPendingDelete(null)}
-                    disabled={saving}
-                  >
-                    <Icon name="x" />
-                    Cancel
-                  </button>
-                </>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => setPendingDelete(rowKey)}
-                  disabled={!editable || saving || adding}
-                >
-                  <Icon name="trash" />
-                  Delete
-                </button>
-              )
+            selectedRowKey={selectedRowKey}
+            onRowClick={({ rowIndex }) => {
+              const identity = browseIdentityFor(data.rows[rowIndex]!)
+              setSelectedRowKey(identity.rowKey)
+              setPendingDelete(null)
             }}
           />
 

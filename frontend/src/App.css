@@ -1768,3 +1768,42 @@ textarea:focus {
 .data-table tbody tr:nth-child(odd) td.row-number {
   background: #1d3560;
 }
+
+/* Toolbar: never crush buttons; wrap whole groups to the next line instead. */
+.data-search {
+  flex: 1 1 320px;
+  min-width: min(320px, 100%);
+}
+
+.data-search .form-field {
+  flex: 1 1 170px;
+  min-width: 0;
+}
+
+.data-search input {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.data-toolbar button {
+  flex: none;
+  white-space: nowrap;
+}
+
+.data-actions {
+  flex-wrap: wrap;
+}
+
+.data-page-size {
+  flex: none;
+}
+
+/* Row selection by clicking the row itself. */
+.data-table tbody tr {
+  cursor: pointer;
+}
+
+.data-table tbody tr.is-selected {
+  background: rgba(56, 189, 248, 0.22);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
