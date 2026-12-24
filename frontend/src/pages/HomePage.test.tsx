@@ -487,6 +487,62 @@ describe('HomePage', () => {
     expect(container.querySelector('.sidebar-collapsed')).toBeNull()
   })
 
+  it('lets the topbar database chip open a menu to pick another saved database', async () => {
+    const entry = (name: string, database: string, host: string) => ({
+      name,
+      value: {
+        dialect: 'sqlserver',
+        host,
+        port: '1433',
+        database,
+        user: 'sa',
+        password: 'secret',
+        schema: '',
+      },
+    })
+    backendConnections = [entry('mxloan', 'mxloan', 'localhost'), entry('otherdb', 'otherdb', 'db2')]
+    const fetchMock = mockFetch({
+      '/api/connect': () => ({ ok: true, entities: [customer] }),
+      '/api/entities/MyModule.Customer': () => customerDetail,
+    })
+    render(<HomePage />)
+
+    const chipButton = () => screen.getByRole('button', { name: /Current database:/ })
+    expect(chipButton()).toHaveAttribute('aria-expanded', 'false')
+
+    fireEvent.click(chipButton())
+    expect(chipButton()).toHaveAttribute('aria-expanded', 'true')
+    const option = await screen.findByRole('option', { name: /otherdb/ })
+    expect(option).toHaveTextContent('SQL Server · db2:1433 · otherdb')
+
+    fireEvent.click(option)
+    await screen.findByRole('columnheader', { name: 'Name' })
+    expect(chipButton().textContent).toContain('otherdb')
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument()
+
+    // Escape and an outside click both close the menu.
+    fireEvent.click(chipButton())
+    expect(screen.getByRole('listbox')).toBeInTheDocument()
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument()
+
+    fireEvent.click(chipButton())
+    expect(screen.getByRole('listbox')).toBeInTheDocument()
+    fireEvent.mouseDown(document.body)
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument()
+
+    // Picking the already-connected database closes without reconnecting.
+    const connectCalls = () =>
+      fetchMock.mock.calls.filter(([url]) => String(url).endsWith('/api/connect')).length
+    const before = connectCalls()
+    fireEvent.click(chipButton())
+    const activeOption = await screen.findByRole('option', { name: /otherdb/ })
+    expect(activeOption).toHaveAttribute('aria-selected', 'true')
+    fireEvent.click(activeOption)
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument()
+    expect(connectCalls()).toBe(before)
+  })
+
   it('closes the connection popup with Cancel, the close button, backdrop and Escape', () => {
     mockFetch({})
     render(<HomePage />)

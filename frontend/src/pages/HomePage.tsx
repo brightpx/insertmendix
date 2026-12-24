@@ -105,6 +105,7 @@ export function HomePage() {
   const [workspace, setWorkspace] = useState<Workspace>('insert')
   const [databaseName, setDatabaseName] = useState('')
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
+  const [dbMenuOpen, setDbMenuOpen] = useState(false)
   const [dialect, setDialect] = useState<Dialect | undefined>(undefined)
   // A SELECT result from the SQL Console, displayed in the Data Browser grid.
   const [queryResult, setQueryResult] = useState<ConsoleQueryResult | null>(null)
@@ -209,6 +210,7 @@ export function HomePage() {
 
   /** Drops the connected UI when the backend no longer holds this session. */
   function handleDisconnected() {
+    setDbMenuOpen(false)
     setDatabaseName('')
     setQueryResult(null)
     setDialect(undefined)
@@ -225,6 +227,7 @@ export function HomePage() {
   function handleConnected(connection: ConnectionRequest, name?: string) {
     // A new connection means a new session: drop everything from the old one,
     // and hide the form behind the compact connected state.
+    setDbMenuOpen(false)
     setDatabaseName(connection.database)
     setQueryResult(null)
     setDialect(connection.dialect)
@@ -376,6 +379,26 @@ export function HomePage() {
     if (name === readLastConnection()) writeLastConnection('')
   }
 
+  // The topbar database menu closes on Escape or a click anywhere outside it.
+  useEffect(() => {
+    if (!dbMenuOpen) return
+    function onPointerDown(event: MouseEvent) {
+      const target = event.target as HTMLElement | null
+      if (target?.closest('.current-db-switcher') === null || target === null) {
+        setDbMenuOpen(false)
+      }
+    }
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === 'Escape') setDbMenuOpen(false)
+    }
+    document.addEventListener('mousedown', onPointerDown)
+    document.addEventListener('keydown', onKeyDown)
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown)
+      document.removeEventListener('keydown', onKeyDown)
+    }
+  }, [dbMenuOpen])
+
   const activeEntry = savedConnections.find((entry) => entry.name === activeConnectionName)
   const activeDialect = activeEntry?.value.dialect ?? dialect
   const currentDbLabel =
@@ -402,22 +425,77 @@ export function HomePage() {
           <span className="app-brand">insertmendix</span>
         </div>
         <div className="topbar-right">
-          <span
-            className={
-              databaseName === '' ? 'current-db-chip is-disconnected' : 'current-db-chip is-connected'
-            }
-            title={currentDbLabel}
-            role="status"
-          >
-            <Icon name="database" />
-            <strong>{databaseName === '' ? 'Not connected' : databaseName}</strong>
-            {databaseName !== '' && activeEntry !== undefined && (
-              <span>
-                {activeDialect === 'sqlserver' ? 'SQL Server' : 'PostgreSQL'} ·{' '}
-                {activeEntry.value.host}:{activeEntry.value.port}
-              </span>
+          <div className="current-db-switcher">
+            <button
+              type="button"
+              className={
+                databaseName === ''
+                  ? 'current-db-chip is-disconnected'
+                  : 'current-db-chip is-connected'
+              }
+              title={currentDbLabel}
+              aria-label={`Current database: ${databaseName === '' ? 'Not connected' : databaseName}. Choose a database`}
+              aria-haspopup="listbox"
+              aria-expanded={dbMenuOpen}
+              onClick={() => setDbMenuOpen((open) => !open)}
+            >
+              <Icon name="database" />
+              <strong>{databaseName === '' ? 'Not connected' : databaseName}</strong>
+              {databaseName !== '' && activeEntry !== undefined && (
+                <span>
+                  {activeDialect === 'sqlserver' ? 'SQL Server' : 'PostgreSQL'} ·{' '}
+                  {activeEntry.value.host}:{activeEntry.value.port}
+                </span>
+              )}
+              <Icon name="chevron-down" />
+            </button>
+            {dbMenuOpen && (
+              <div className="current-db-menu" role="listbox" aria-label="Saved connections">
+                {savedConnections.length === 0 ? (
+                  <div className="current-db-empty">No saved connections yet</div>
+                ) : (
+                  savedConnections.map((entry) => {
+                    const isActive = entry.name === activeConnectionName && databaseName !== ''
+                    return (
+                      <button
+                        key={entry.name}
+                        type="button"
+                        role="option"
+                        aria-selected={isActive}
+                        className={
+                          isActive ? 'current-db-option is-active' : 'current-db-option'
+                        }
+                        onClick={() => {
+                          setDbMenuOpen(false)
+                          if (!isActive) handleConnectSaved(entry)
+                        }}
+                      >
+                        <span className="current-db-option-text">
+                          <strong>{entry.name}</strong>
+                          <span>
+                            {entry.value.dialect === 'sqlserver' ? 'SQL Server' : 'PostgreSQL'}{' '}
+                            · {entry.value.host}:{entry.value.port} · {entry.value.database}
+                          </span>
+                        </span>
+                        {isActive && <span className="active-badge">Connected</span>}
+                      </button>
+                    )
+                  })
+                )}
+                <button
+                  type="button"
+                  className="current-db-add"
+                  onClick={() => {
+                    setDbMenuOpen(false)
+                    handleAddConnection()
+                  }}
+                >
+                  <Icon name="plus" />
+                  Add connection
+                </button>
+              </div>
             )}
-          </span>
+          </div>
           <nav className="app-menu" aria-label="Main menu">
           <button
             type="button"

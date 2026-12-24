@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useId, useRef, useState, type FormEvent, type UIEvent } from 'react'
 import {
   commitConsoleChanges,
   deleteConsoleRow,
@@ -90,6 +90,9 @@ export function DataBrowser({
   const [data, setData] = useState<ConsoleRowsPage | null>(null)
   const [page, setPage] = useState(1)
   const sentinelRef = useRef<HTMLDivElement | null>(null)
+  const tableScrollRef = useRef<HTMLDivElement | null>(null)
+  const footerScrollRef = useRef<HTMLDivElement | null>(null)
+  const [tableScrollWidth, setTableScrollWidth] = useState(0)
 
   // A SELECT result from the console replaces the browse grid; its rows are
   // kept locally so committed cell edits can be applied in place.
@@ -225,6 +228,37 @@ export function DataBrowser({
       setDir('asc')
     }
     setPage(1)
+  }
+
+  // Keep the table width (for the footer scrollbar spacer) current.
+  useEffect(() => {
+    let raf = 0
+    const sync = () => {
+      const el = tableScrollRef.current
+      if (el !== null) setTableScrollWidth(el.scrollWidth)
+    }
+    raf = requestAnimationFrame(sync)
+    window.addEventListener('resize', sync)
+    return () => {
+      cancelAnimationFrame(raf)
+      window.removeEventListener('resize', sync)
+    }
+  }, [data, queryRowsLocal.length, queryMode, queryResult])
+
+  function handleTableScroll(event: UIEvent<HTMLDivElement>) {
+    const el = event.currentTarget
+    setTableScrollWidth(el.scrollWidth)
+    const footer = footerScrollRef.current
+    if (footer !== null && footer.scrollLeft !== el.scrollLeft) {
+      footer.scrollLeft = el.scrollLeft
+    }
+  }
+
+  function handleFooterScroll(event: UIEvent<HTMLDivElement>) {
+    const el = tableScrollRef.current
+    if (el !== null && el.scrollLeft !== event.currentTarget.scrollLeft) {
+      el.scrollLeft = event.currentTarget.scrollLeft
+    }
   }
 
   function startCell(
@@ -560,7 +594,11 @@ export function DataBrowser({
         )}`
       : ''
 
+  // The footer is rendered outside the transformed .panel section below:
+  // a transformed ancestor would make position:fixed anchor to the panel
+  // instead of the viewport, so it would scroll away with the rows.
   return (
+    <>
     <section className="panel data-browser">
       <h2>Data Browser</h2>
       <p className="insert-hint">
@@ -734,6 +772,8 @@ export function DataBrowser({
           </div>
           <ResultGrid
             rowNumbers
+            scrollRef={tableScrollRef}
+            onScroll={handleTableScroll}
             className="console-result"
             columns={queryGridColumns}
             rows={visibleQueryRows}
@@ -871,6 +911,8 @@ export function DataBrowser({
 
           <ResultGrid
             rowNumbers
+            scrollRef={tableScrollRef}
+            onScroll={handleTableScroll}
             columns={data.columns}
             rows={data.rows.map((row) =>
               data.columns.map((column) => row[column.name] ?? null),
@@ -1012,9 +1054,11 @@ export function DataBrowser({
           <div ref={sentinelRef} className="infinite-sentinel" aria-hidden="true" />
         </>
       )}
+    </section>
 
       {(queryMode || data !== null) && (
         <div className="data-footer" role="status">
+          <div className="data-footer-top">
           <span className="data-footer-text">
             {queryMode
               ? `Query result${
@@ -1040,8 +1084,20 @@ export function DataBrowser({
               {stagedCount} unsaved {stagedCount === 1 ? 'change' : 'changes'}
             </span>
           )}
+          </div>
+          <div
+            className="data-footer-hscroll"
+            ref={footerScrollRef}
+            onScroll={handleFooterScroll}
+            title="Scroll the table horizontally"
+          >
+            <div
+              className="data-footer-hscroll-spacer"
+              style={{ width: tableScrollWidth > 0 ? `${tableScrollWidth}px` : undefined }}
+            />
+          </div>
         </div>
       )}
-    </section>
+    </>
   )
 }

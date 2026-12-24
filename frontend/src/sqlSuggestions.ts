@@ -3,6 +3,21 @@ import type { EditorView } from '@codemirror/view'
 import type { ConsoleColumn, EntitySummary } from './api/client'
 
 /**
+ * The SQL to run: the highlighted selection when one is selected, otherwise
+ * the whole editor document.
+ */
+export function runnableSql(
+  text: string,
+  selection?: { from: number; to: number } | null,
+): string {
+  if (selection !== undefined && selection !== null && selection.to > selection.from) {
+    const selected = text.slice(selection.from, selection.to)
+    if (selected.trim() !== '') return selected
+  }
+  return text
+}
+
+/**
  * Table/column autocomplete for the SQL Console, following the approach of
  * @codemirror/lang-sql's schema completion: keywords come from lang-sql
  * itself, while tables and columns come from the connected database's
@@ -149,9 +164,41 @@ export function applyAutoAliases(
   return result
 }
 
+/**
+ * The alias a table gets when it is accepted after FROM/JOIN: the part of
+ * the Mendix table name before `$` (`cc$customer` -> `cc`), so following
+ * qualifiers like `cc.active` resolve instead of erroring.
+ */
+export function aliasForTable(tableName: string): string {
+  const clean = tableName.replace(/[[\]"]/g, '')
+  const prefix = clean.split('$')[0] ?? ''
+  return prefix === '' ? clean : prefix
+}
+
+/** Completion apply that inserts the table label plus its auto alias. */
+function tableWithAliasApply(
+  label: string,
+  view: EditorView,
+  from: number,
+  to: number,
+): void {
+  const alias = aliasForTable(label)
+  const after = view.state.doc.sliceString(to, Math.min(to + 32, view.state.doc.length))
+  const alreadyAliased =
+    alias !== label &&
+    new RegExp(`^\\s+${alias.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w$])`, 'i').test(after)
+  const insert = alias === label || alreadyAliased ? label : `${label} ${alias}`
+  view.dispatch({
+    changes: { from, to, insert },
+    selection: { anchor: from + insert.length },
+    scrollIntoView: true,
+  })
+}
+
 function tableCompletions(
   entities: readonly EntitySummary[],
   fragment: string,
+  appendAlias = false,
 ): Completion[] {
   const needle = fragment.toLowerCase()
   return entities
@@ -170,18 +217,27 @@ function tableCompletions(
       return rank(a) - rank(b) || a.entityName.localeCompare(b.entityName)
     })
     .slice(0, 50)
-    .map((entity) => ({
-      label: entity.tableName,
-      detail: entity.entityName,
-      type: 'type',
-      // Prefix matches outrank substring matches so typing "cc" puts
-      // cc$customer above fuzzy matches like ca$condo (cached filtering).
-      boost: entity.tableName.toLowerCase().startsWith(needle)
-        ? 100
-        : entity.entityName.toLowerCase().startsWith(needle)
-          ? 60
-          : 10,
-    }))
+    .map((entity) => {
+      const option: Completion = {
+        label: entity.tableName,
+        detail: entity.entityName,
+        type: 'type',
+        // Prefix matches outrank substring matches so typing "cc" puts
+        // cc$customer above fuzzy matches like ca$condo (cached filtering).
+        boost: entity.tableName.toLowerCase().startsWith(needle)
+          ? 100
+          : entity.entityName.toLowerCase().startsWith(needle)
+            ? 60
+            : 10,
+      }
+      if (appendAlias) {
+        // Tab/Enter accepting a FROM/JOIN table also appends its alias
+        // (`cc$customer` -> `cc$customer cc`) so qualifiers resolve.
+        option.apply = (view, _completion, from, to) =>
+          tableWithAliasApply(entity.tableName, view, from, to)
+      }
+      return option
+    })
 }
 
 function columnCompletions(
@@ -229,7 +285,7 @@ export function computeSqlSuggestions(args: {
     const fragment = dotMatch[2]!
     const prefixLower = prefix.toLowerCase()
     if (prefixLower === 'dbo' || prefixLower === 'public') {
-      const options = tableCompletions(entities, fragment)
+      const options = tableCompletions(entities, fragment, true)
       return options.length > 0 ? { from: pos - fragment.length, options } : null
     }
     const resolved = resolveEntityForName(entities, prefix, aliases)
@@ -251,11 +307,7 @@ export function computeSqlSuggestions(args: {
       const options = tableCompletions(entities, prefix).map((option) => ({
         ...option,
         apply: (view: EditorView, _completion: Completion, _from: number, to: number) => {
-          view.dispatch({
-            changes: { from: replaceFrom, to, insert: option.label },
-            selection: { anchor: replaceFrom + option.label.length },
-            scrollIntoView: true,
-          })
+          tableWithAliasApply(option.label, view, replaceFrom, to)
         },
       }))
       return options.length > 0 ? { from: pos, options } : null
@@ -282,11 +334,7 @@ export function computeSqlSuggestions(args: {
           type: 'type',
           boost: 5,
           apply: (view: EditorView, _completion: Completion, _from: number, to: number) => {
-            view.dispatch({
-              changes: { from: replaceFrom, to, insert: entity.tableName },
-              selection: { anchor: replaceFrom + entity.tableName.length },
-              scrollIntoView: true,
-            })
+            tableWithAliasApply(entity.tableName, view, replaceFrom, to)
           },
         })),
       }
@@ -309,7 +357,7 @@ export function computeSqlSuggestions(args: {
   const tableContext = ['FROM', 'JOIN', 'INTO', 'UPDATE', 'TABLE'].includes(lastWord)
 
   if (tableContext) {
-    const options = tableCompletions(entities, fragment)
+    const options = tableCompletions(entities, fragment, true)
     return options.length > 0 ? { from, options } : null
   }
 

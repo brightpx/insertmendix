@@ -1468,3 +1468,205 @@ textarea:focus {
 .tab-list [role='tab']:hover {
   transform: translateY(-1px);
 }
+
+/* Topbar current-database dropdown: another way to pick a connection. */
+.current-db-switcher {
+  position: relative;
+}
+
+.current-db-chip {
+  cursor: pointer;
+}
+
+.current-db-chip[aria-expanded='true'] .btn-icon:last-of-type {
+  transform: rotate(180deg);
+}
+
+.current-db-menu {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 8px);
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 290px;
+  max-width: min(350px, calc(100vw - 24px));
+  box-sizing: border-box;
+  padding: 6px;
+  border: 1px solid var(--accent-border);
+  border-radius: 12px;
+  background: rgba(10, 19, 34, 0.97);
+  box-shadow: var(--shadow);
+  animation: lm-drop-in 0.18s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.current-db-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 8px 10px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  text-align: left;
+}
+
+.current-db-option:hover:not(:disabled) {
+  transform: none;
+  background: var(--accent-bg);
+}
+
+.current-db-option.is-active {
+  border-color: var(--accent-border);
+  background: var(--accent-bg);
+}
+
+.current-db-option-text {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  gap: 1px;
+}
+
+.current-db-option-text strong {
+  color: var(--text-h);
+  font-size: 13px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.current-db-option-text > span {
+  color: var(--text);
+  font-size: 11px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.current-db-empty {
+  padding: 10px;
+  color: #64748f;
+  font-size: 12px;
+}
+
+.current-db-add {
+  justify-content: flex-start;
+  margin-top: 4px;
+  padding: 8px 10px;
+  border: none;
+  border-top: 1px solid var(--border);
+  border-radius: 8px;
+  background: transparent;
+  font-size: 12px;
+}
+
+.current-db-add:hover:not(:disabled) {
+  transform: none;
+  background: var(--accent-bg);
+}
+
+/* Keep the topbar (and its database dropdown) above page content. */
+.app-topbar {
+  z-index: 50;
+}
+
+/* Horizontal scrollbar inside the fixed Data Browser footer. */
+.data-footer-text {
+  flex: 0 1 auto;
+}
+
+.data-footer-hscroll {
+  flex: 1 1 180px;
+  min-width: 140px;
+  height: 18px;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+
+.data-footer-hscroll-spacer {
+  height: 1px;
+}
+
+/* Data Browser rows: zebra striping + brighter text for readability. */
+.data-table thead th {
+  background: #16233f;
+  color: var(--text-h);
+}
+
+.data-table thead th.row-number {
+  background: #1a2a4d;
+}
+
+.data-table tbody tr:nth-child(odd) {
+  background: rgba(148, 163, 184, 0.055);
+}
+
+.data-table tbody tr:nth-child(even) {
+  background: rgba(2, 6, 18, 0.12);
+}
+
+.data-table tbody tr:hover {
+  background: rgba(56, 189, 248, 0.12);
+}
+
+.data-table td {
+  color: #d9e6f8;
+}
+
+.data-table td.row-number {
+  background: #111e36;
+  color: #8ea2c0;
+  font-weight: 600;
+}
+
+.data-table tbody tr:nth-child(odd) td.row-number {
+  background: #1a2a4d;
+}
+
+.data-table tbody tr:hover td.row-number {
+  background: #14324a;
+  color: var(--accent);
+}
+
+.data-cell.is-readonly {
+  color: #9db1d1;
+}
+
+.cell-null {
+  color: #8296b5;
+}
+
+.data-cell.is-editable:hover {
+  background: rgba(56, 189, 248, 0.2);
+}
+
+.data-cell input {
+  border-color: var(--accent-border);
+  background: #0a1322;
+  color: var(--text-h);
+  box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.25);
+}
+
+/* Footer layout: status line on top, horizontal scrollbar full-width below it. */
+.data-footer {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+}
+
+.data-footer-top {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+}
+
+.data-footer-hscroll {
+  flex: none;
+  width: 100%;
+}

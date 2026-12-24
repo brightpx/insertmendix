@@ -1,9 +1,11 @@
 import { fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
+  aliasForTable,
   applyAutoAliases,
   computeSqlSuggestions,
   resolveQueryEntity,
+  runnableSql,
 } from '../sqlSuggestions'
 import { SqlConsole } from './SqlConsole'
 
@@ -53,6 +55,43 @@ describe('computeSqlSuggestions', () => {
       resolveQueryEntity('SELECT * FROM dbo.[cc$customer] c', entities)?.tableName,
     ).toBe('cc$customer')
     expect(resolveQueryEntity('SELECT 1', entities)).toBeUndefined()
+  })
+
+  it('appends the table alias when a FROM table is accepted with Tab/Enter', () => {
+    expect(aliasForTable('cc$customer')).toBe('cc')
+    expect(aliasForTable('customer')).toBe('customer')
+
+    const text = 'SELECT * FROM cc$cu'
+    const result = computeSqlSuggestions({
+      text,
+      pos: text.length,
+      entities,
+      columnsByEntity: new Map(),
+    })
+    const option = result?.options.find((entry) => entry.label === 'cc$customer')
+    const apply = option?.apply
+    expect(apply).toBeTypeOf('function')
+
+    let dispatched: unknown
+    const fakeView = {
+      state: {
+        doc: {
+          length: text.length,
+          sliceString: (from: number, to: number) => text.slice(from, to),
+        },
+      },
+      dispatch: (spec: unknown) => {
+        dispatched = spec
+      },
+    }
+    if (typeof apply !== 'function') throw new Error('expected a completion apply function')
+    apply(fakeView as never, option!, result!.from, text.length)
+    expect(dispatched).toEqual(
+      expect.objectContaining({
+        changes: { from: result!.from, to: text.length, insert: 'cc$customer cc' },
+        selection: { anchor: result!.from + 'cc$customer cc'.length },
+      }),
+    )
   })
 
   it('auto-aliases a qualifier with no FROM alias so the query cannot error on it', () => {
@@ -203,6 +242,21 @@ describe('SqlConsole', () => {
     expect(JSON.parse(String(init.body))).toEqual({
       sql: "UPDATE [customer] SET [name] = 'x'",
     })
+  })
+
+  it('runs only the highlighted selection when text is selected', () => {
+    const text = "SELECT * FROM cc$customer WHERE fullname LIKE '%a%'\nSELECT * FROM cc$address"
+    const firstLineEnd = text.indexOf('\n')
+    expect(runnableSql(text, { from: 0, to: firstLineEnd })).toBe(
+      "SELECT * FROM cc$customer WHERE fullname LIKE '%a%'",
+    )
+    expect(runnableSql(text, { from: firstLineEnd + 1, to: text.length })).toBe(
+      'SELECT * FROM cc$address',
+    )
+    // No (or whitespace-only) selection runs the whole document.
+    expect(runnableSql(text, null)).toBe(text)
+    expect(runnableSql(text, { from: 4, to: 4 })).toBe(text)
+    expect(runnableSql(text, { from: firstLineEnd, to: firstLineEnd + 1 })).toBe(text)
   })
 
   it('fills in the missing cc alias before running so cc.active cannot error', async () => {

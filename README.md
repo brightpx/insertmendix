@@ -39,7 +39,9 @@ npm start
   sidebar's **+ Add connection** button opens it again.
 - Connections are **saved automatically** after a successful test or connect and
   listed in the left sidebar, marked **Connected** while active. Each entry can be
-  edited (replacing the saved entry), connected immediately, or deleted. They are
+  edited (replacing the saved entry), connected immediately, or deleted. The
+  current-database chip in the topbar is also a dropdown: click it and pick any
+  saved connection to connect to it without opening the sidebar. They are
   stored in the backend's JSON file `data/connections.json` (git-ignored), so
   they survive reloads and changing the port/origin. Any older browser
   `localStorage` list is migrated into the file automatically on first load.
@@ -72,8 +74,11 @@ component and the existing connection session (PostgreSQL and SQL Server):
   autocomplete - keywords (typing `se` offers `SELECT`), tables after
   `FROM`/`JOIN` (typing `cc.` lists tables containing `cc`), and columns after
   a table/alias dot, all from the connected database. Query tabs are
-  autosaved in the browser (every keystroke, restored on reload), and a
-  missing table alias is filled in automatically before running (e.g.
+  autosaved in the browser (every keystroke, restored on reload); highlighting
+  part of the editor and pressing **Run selection** runs only that part;
+  accepting a table after FROM/JOIN with Tab/Enter appends its alias
+  (`cc$customer` → `cc$customer cc`), and a missing table alias is filled in
+  automatically before running (e.g.
   `cc.active` against `FROM cc$customer` becomes `cc$customer cc ...`) so
   the statement cannot error on the qualifier. Run SELECT queries and view
   results (first 1,000 rows) with duration and CSV download in the Data
@@ -83,8 +88,9 @@ component and the existing connection session (PostgreSQL and SQL Server):
   in a transaction.
 - **Data Browser**: pick any table, scroll through rows (20 at a time,
   auto-loaded as you reach the bottom) with a leading row-number column and
-  a fixed footer (table, shown/total rows, pending edits) that stays visible
-  while scrolling, search across all columns, sort by clicking a column,
+  a fixed footer (table, shown/total rows, pending edits, plus a horizontal
+  scrollbar synced with the wide grid) that stays visible while scrolling,
+  search across all columns, sort by clicking a column,
   click cells to stage edits and
   **Commit changes** (or **Discard changes**), **Add row**, and **Delete** with
   confirmation. Tables without a primary key are read-only; values are sent

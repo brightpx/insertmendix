@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import type { ReactNode, Ref, UIEvent } from 'react'
 
 export interface ResultGridColumn {
   name: string
@@ -47,6 +47,9 @@ export interface ResultGridProps {
     value: string | null
   }) => void
   className?: string
+  /** Ref to the horizontal scroll container (for the fixed footer scrollbar). */
+  scrollRef?: Ref<HTMLDivElement>
+  onScroll?: (event: UIEvent<HTMLDivElement>) => void
 }
 
 /**
@@ -68,9 +71,11 @@ export function ResultGrid({
   rowNumbers = false,
   onCellClick,
   className,
+  scrollRef,
+  onScroll,
 }: ResultGridProps) {
   return (
-    <div className="table-scroll">
+    <div className="table-scroll" ref={scrollRef} onScroll={onScroll}>
       <table className={`data-table${className ? ` ${className}` : ''}`}>
         <thead>
           <tr>

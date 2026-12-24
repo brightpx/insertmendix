@@ -30,6 +30,7 @@ import {
   parseTableAliases,
   resolveEntityForName,
   resolveQueryEntity,
+  runnableSql,
   WORD_BEFORE_DOT,
 } from '../sqlSuggestions'
 import { BusyButton } from './BusyButton'
@@ -195,6 +196,7 @@ export function SqlConsole({
     tabState.tabs.find((tab) => tab.id === tabState.activeTabId)?.sql ?? ''
   const [sql, setSql] = useState(initialTabSql)
   const [result, setResult] = useState<ConsoleQueryResult | null>(null)
+  const [hasSelection, setHasSelection] = useState(false)
   const [error, setError] = useState('')
   const [running, setRunning] = useState(false)
 
@@ -321,6 +323,11 @@ export function SqlConsole({
             id: queryFieldId,
           }),
           EditorView.updateListener.of((update) => {
+            if (update.docChanged || update.selectionSet) {
+              const main = update.state.selection.main
+              const selected = update.state.doc.sliceString(main.from, main.to)
+              setHasSelection(selected.trim() !== '')
+            }
             if (update.docChanged) {
               const next = update.state.doc.toString()
               sqlRef.current = next
@@ -417,10 +424,26 @@ export function SqlConsole({
   }
 
   async function handleRun() {
-    // Fill in a missing table alias (e.g. `cc.active` against `cc$customer`
-    // with no alias) so the statement runs instead of erroring on the name.
-    const withAliases = applyAutoAliases(sqlRef.current, entitiesRef.current)
-    if (withAliases !== sqlRef.current) setEditorSql(withAliases)
+    // Run only the highlighted part when text is selected; otherwise the
+    // whole document. Fill in a missing table alias (e.g. `cc.active`
+    // against `cc$customer` with no alias) so it cannot error on the name.
+    const view = viewRef.current
+    const selection = view?.state.selection.main
+    const selectedRange =
+      selection !== undefined && selection.to > selection.from
+        ? { from: selection.from, to: selection.to }
+        : null
+    const runnable = runnableSql(sqlRef.current, selectedRange)
+    const withAliases = applyAutoAliases(runnable, entitiesRef.current)
+    if (withAliases !== runnable) {
+      if (selectedRange !== null && view !== null) {
+        view.dispatch({
+          changes: { from: selectedRange.from, to: selectedRange.to, insert: withAliases },
+        })
+      } else {
+        setEditorSql(withAliases)
+      }
+    }
     const query = withAliases
     if (query.trim() === '') {
       setError('Enter a SQL query')
@@ -516,7 +539,7 @@ export function SqlConsole({
           progressLabel="Query progress"
         >
           <Icon name="play" />
-          {running ? 'Running...' : 'Run query'}
+          {running ? 'Running...' : hasSelection ? 'Run selection' : 'Run query'}
         </BusyButton>
       </div>
 
