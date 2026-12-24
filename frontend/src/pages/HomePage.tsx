@@ -325,6 +325,22 @@ export function HomePage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [connectionsLoaded, savedConnections, restoreTarget])
 
+  /**
+   * A console SELECT result: show it in the grid, and make the Data
+   * Browser follow the queried table (so Back to browse browses that
+   * table instead of returning to the previously selected one).
+   */
+  function handleQueryResult(result: ConsoleQueryResult) {
+    setQueryResult(result)
+    if (result.entity !== undefined && result.entity !== selectedEntity) {
+      setSelectedEntity(result.entity)
+      setAttributes([])
+      setAssociations([])
+      setRows([])
+      setDetailError('')
+    }
+  }
+
   function handleEntitySelected(entityName: string) {
     // Picking a table to browse leaves any console query result behind.
     setQueryResult(null)
@@ -600,17 +616,9 @@ export function HomePage() {
                 databaseName={databaseName}
                 entities={entities}
                 dialect={dialect}
-                onResult={setQueryResult}
+                onResult={handleQueryResult}
               />
-              <DataBrowser
-                key={selectedEntity}
-                entity={selectedEntity}
-                entities={entities}
-                onSelectEntity={handleEntitySelected}
-                databaseName={databaseName}
-                queryResult={queryResult}
-                onClearQueryResult={() => setQueryResult(null)}
-              />
+              <DataBrowser databaseName={databaseName} queryResult={queryResult} />
             </>
           )}
         </main>

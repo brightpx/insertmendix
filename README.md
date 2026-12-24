@@ -80,24 +80,22 @@ component and the existing connection session (PostgreSQL and SQL Server):
   (`cc$customer` → `cc$customer cc`), and a missing table alias is filled in
   automatically before running (e.g.
   `cc.active` against `FROM cc$customer` becomes `cc$customer cc ...`) so
-  the statement cannot error on the qualifier. Run SELECT queries and view
-  results (first 1,000 rows) with duration and CSV download in the Data
-  Browser grid below; when the query reads from one catalog table, that table
-  picker is replaced by the queried table and its rows edit/commit exactly
-  like browsed rows. Write statements (INSERT/UPDATE/DELETE/DDL) run directly
-  in a transaction.
-- **Data Browser**: pick any table, scroll through rows (20 at a time,
-  auto-loaded as you reach the bottom of its framed grid) with a leading
+  the statement cannot error on the qualifier. Non-ASCII string literals
+  are sent as Unicode (`N'…'`) on SQL Server so Thai text such as `'สมชาย'`
+  actually matches. Run SELECT queries and view results (first 1,000 rows)
+  with duration and CSV download in the Data Browser grid below. Write
+  statements (INSERT/UPDATE/DELETE/DDL) run directly in a transaction.
+- **Data Browser** has a single mode: the result received from the SQL
+  Console above, against the queried table (there is no separate table
+  picker or browse mode). Scroll through its framed grid (rows-per-page
+  batches, default 10, auto-loaded as you reach the bottom) with a leading
   row-number column and a footer embedded in the card (table, shown/total
-  rows, pending edits) that sticks to the card's bottom while scrolling,
-  search across all columns, sort by clicking a column,
-  click cells to stage edits and
-  **Commit changes** (or **Discard changes**), **Add row**, and **Delete** with
-  confirmation. Tables without a primary key are read-only; values are sent
-  as parameters and identifiers come from metadata. **Export CSV** / **Export
-  Excel** download every row matching the current search/sort (fetched page by
-  page with a rows progress bar), generated in the browser with SheetJS
-  (`xlsx`, lazy-loaded only when exporting).
+  rows, pending edits) that sticks to the card's bottom while scrolling.
+  Click cells to stage edits and **Commit changes** (or **Discard
+  changes**), or click a row to select it and press the top **Delete**
+  button (with confirmation). There is no read-only mode: tables without a
+  primary key, and results without the PK column, commit by whole-row
+  match; values are sent as parameters and identifiers come from metadata.
 
 ### Rows editor
 
