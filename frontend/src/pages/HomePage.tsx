@@ -622,6 +622,9 @@ export function HomePage() {
                 databaseName={databaseName}
                 queryResult={queryResult}
                 onResult={handleQueryResult}
+                associations={associations}
+                entities={entities}
+                dialect={dialect}
               />
             </>
           )}

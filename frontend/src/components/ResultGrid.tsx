@@ -38,6 +38,14 @@ export interface ResultGridProps {
   renderActions?: (row: readonly (string | null)[], rowIndex: number) => ReactNode
   /** Shows a leading row-number column (1-based position in the full result). */
   rowNumbers?: boolean
+  /** Double-click handler for cells (e.g. edit a reference cell). */
+  onCellDoubleClick?: (args: {
+    row: readonly (string | null)[]
+    rowIndex: number
+    column: ResultGridColumn
+    columnIndex: number
+    value: string | null
+  }) => void
   /** Click handler for cells (e.g. click-to-edit in the Data Browser). */
   onCellClick?: (args: {
     row: readonly (string | null)[]
@@ -81,6 +89,7 @@ export function ResultGrid({
   renderActions,
   rowNumbers = false,
   onCellClick,
+  onCellDoubleClick,
   className,
   scrollRef,
   onScroll,
@@ -142,12 +151,20 @@ export function ResultGrid({
                     key={`${column.name}-${columnIndex}`}
                     className={cellClassName?.({ row, rowIndex, column, columnIndex, value })}
                     title={
-                      !column.primaryKey && onCellClick !== undefined ? 'Click to edit' : undefined
+                      !column.primaryKey && onCellClick !== undefined
+                        ? 'Double-click to edit'
+                        : undefined
                     }
                     onClick={
                       onCellClick === undefined
                         ? undefined
                         : () => onCellClick({ row, rowIndex, column, columnIndex, value })
+                    }
+                    onDoubleClick={
+                      onCellDoubleClick === undefined
+                        ? undefined
+                        : () =>
+                            onCellDoubleClick({ row, rowIndex, column, columnIndex, value })
                     }
                   >
                     {renderCell !== undefined ? (

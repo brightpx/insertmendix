@@ -93,8 +93,8 @@ describe('DataBrowser', () => {
     expect(screen.queryByText('BrowseName')).not.toBeInTheDocument()
 
     // Clicking the cell turns it into an input; the edit is staged, not saved yet.
-    fireEvent.click(screen.getByText('Ada'))
-    const input = screen.getByLabelText('name row 1')
+    fireEvent.doubleClick(screen.getByText('Ada'))
+    const input = await screen.findByLabelText('name row 1')
     expect(input).toHaveValue('Ada')
     fireEvent.change(input, { target: { value: 'Ada2' } })
     expect(screen.getByText(/1 unsaved cell change/)).toBeInTheDocument()
@@ -110,8 +110,8 @@ describe('DataBrowser', () => {
     })
 
     // Discard reverts a further staged edit.
-    fireEvent.click(screen.getByText('Ada2'))
-    fireEvent.change(screen.getByLabelText('name row 1'), { target: { value: 'Temp' } })
+    fireEvent.doubleClick(screen.getByText('Ada2'))
+    fireEvent.change(await screen.findByLabelText('name row 1'), { target: { value: 'Temp' } })
     fireEvent.click(screen.getByRole('button', { name: 'Discard changes' }))
     expect(screen.getByText('Ada2')).toBeInTheDocument()
     expect(screen.queryByText('Temp')).not.toBeInTheDocument()
@@ -222,8 +222,8 @@ describe('DataBrowser', () => {
       'Query result · MyModule.Customer · table customer · Showing 1 of 1 rows',
     )
 
-    fireEvent.click(screen.getByText('QueryName'))
-    const input = screen.getByLabelText('name row 1')
+    fireEvent.doubleClick(screen.getByText('QueryName'))
+    const input = await screen.findByLabelText('name row 1')
     fireEvent.change(input, { target: { value: 'QueryName2' } })
     expect(screen.getByText(/1 unsaved cell change/)).toBeInTheDocument()
     expect(committedName).toBe('QueryName')
@@ -345,8 +345,8 @@ describe('DataBrowser', () => {
     await waitFor(() =>
       expect(screen.getByText('QueryName').closest('td')).toHaveClass('is-editable'),
     )
-    fireEvent.click(screen.getByText('QueryName'))
-    fireEvent.change(screen.getByLabelText('name row 1'), {
+    fireEvent.doubleClick(screen.getByText('QueryName'))
+    fireEvent.change(await screen.findByLabelText('name row 1'), {
       target: { value: 'QueryName2' },
     })
     fireEvent.click(screen.getByRole('button', { name: 'Commit changes' }))
@@ -428,5 +428,100 @@ describe('DataBrowser', () => {
         ],
       }),
     )
+  })
+
+  it('shows a References popup for a reference cell on click, and edits on double-click', async () => {
+    const fkColumns = [
+      { name: 'id', dataType: 'bigint', nullable: false, primaryKey: true },
+      { name: 'cc$customer_idtype', dataType: 'bigint', nullable: true, primaryKey: false },
+    ]
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      const path = String(url)
+      const body =
+        init?.body === undefined
+          ? {}
+          : (JSON.parse(String(init.body)) as Record<string, unknown>)
+      if (path === '/api/console/table') {
+        return jsonResponse({
+          entity: 'MyModule.Customer',
+          table: 'customer',
+          columns: fkColumns,
+          primaryKeys: ['id'],
+        })
+      }
+      if (path === '/api/console/query') {
+        return jsonResponse({
+          kind: 'select',
+          columns: ['id', 'code', 'nameen'],
+          rows: [['291889550848950540', '01', 'PERSONAL ID']],
+          rowCount: 1,
+          truncated: false,
+          durationMs: 3,
+        })
+      }
+      void body
+      return jsonResponse({ error: `unexpected ${path}` }, 500)
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    render(
+      <DataBrowser
+        databaseName="mendix"
+        dialect="sqlserver"
+        entities={[
+          { entityName: 'ParCC.IDType', tableName: 'parcc$idtype', specialization: false },
+          { entityName: 'MyModule.Customer', tableName: 'customer', specialization: false },
+        ]}
+        associations={[
+          {
+            name: 'CC.Customer_IDType',
+            storage: 1,
+            table: 'customer',
+            parentColumn: 'id',
+            childColumn: 'cc$customer_idtype',
+            column: 'cc$customer_idtype',
+          },
+        ]}
+        queryResult={{
+          kind: 'select',
+          entity: 'MyModule.Customer',
+          table: 'customer',
+          columns: ['id', 'cc$customer_idtype'],
+          rows: [['1', '291889550848950540']],
+          rowCount: 1,
+          truncated: false,
+          durationMs: 9,
+        }}
+      />,
+    )
+
+    await waitFor(() =>
+      expect(screen.getByText('291889550848950540').closest('td')).toHaveClass('is-editable'),
+    )
+    expect(screen.getByText('291889550848950540')).toBeInTheDocument()
+
+    // Single click: References popup querying the referenced table, no editor.
+    fireEvent.click(screen.getByText('291889550848950540'))
+    expect(await screen.findByText(/parcc\$idtype/)).toBeInTheDocument()
+    expect(await screen.findByText('PERSONAL ID')).toBeInTheDocument()
+    expect(screen.queryByLabelText('cc$customer_idtype row 1')).not.toBeInTheDocument()
+    const queryCall = fetchMock.mock.calls.find(
+      ([url]) => String(url) === '/api/console/query',
+    )
+    expect(JSON.parse(String((queryCall![1] as RequestInit).body)).sql).toContain(
+      'parcc$idtype',
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'Close references' }))
+    await waitFor(() =>
+      expect(screen.queryByText('PERSONAL ID')).not.toBeInTheDocument(),
+    )
+
+    // Double-click: straight into cell editing, popup closed.
+    fireEvent.doubleClick(screen.getByText('291889550848950540'))
+    await waitFor(() =>
+      expect(screen.getByLabelText('cc$customer_idtype row 1')).toBeInTheDocument(),
+    )
+    expect(screen.queryByRole('dialog', { name: 'References' })).not.toBeInTheDocument()
   })
 })

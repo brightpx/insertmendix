@@ -1864,3 +1864,81 @@ textarea:focus {
   border-color: var(--border);
   color: var(--text-h);
 }
+
+/* References popup (clicked reference cell). */
+.ref-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgba(3, 7, 17, 0.72);
+  backdrop-filter: blur(3px);
+  animation: lm-fade-up 0.2s ease both;
+}
+
+.ref-popup {
+  width: min(880px, 100%);
+  max-height: 84vh;
+  overflow: auto;
+  box-sizing: border-box;
+  padding: 16px;
+  border: 1px solid var(--accent-border);
+  border-radius: 14px;
+  background: linear-gradient(180deg, var(--panel-bg-2), var(--panel-bg));
+  box-shadow: var(--shadow);
+  animation: lm-pop-in 0.25s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.ref-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+
+.ref-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-h);
+  font-weight: 700;
+}
+
+.ref-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 12px;
+  font-size: 12px;
+}
+
+.ref-row label {
+  color: var(--text-h);
+  font-weight: 600;
+}
+
+.ref-name {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--accent);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 520px;
+}
+
+.ref-grid {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+.ref-grid .table-scroll {
+  max-height: 320px;
+  overflow: auto;
+}

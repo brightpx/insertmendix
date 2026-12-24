@@ -4,10 +4,14 @@ import {
   deleteConsoleRow,
   getConsoleRows,
   getConsoleTable,
+  getEntity,
   insertConsoleRow,
   runConsoleQuery,
+  type AssociationMeta,
   type ConsoleQueryResult,
   type ConsoleTable,
+  type Dialect,
+  type EntitySummary,
 } from '../api/client'
 import { Icon } from './Icon'
 import { ResultGrid } from './ResultGrid'
@@ -22,6 +26,83 @@ export interface DataBrowserProps {
   queryResult?: ConsoleQueryResult | null
   /** Receives a refreshed result after Add row re-runs the SQL Console query. */
   onResult?: (result: ConsoleQueryResult) => void
+  /** Associations of the queried entity; FK columns open a References popup on click. */
+  associations?: AssociationMeta[]
+  /** Catalog entities, used to resolve an association's referenced table. */
+  entities?: EntitySummary[]
+  dialect?: Dialect
+}
+
+interface RefPopupState {
+  columnName: string
+  value: string | null
+  association: AssociationMeta | null
+  targetEntity: EntitySummary | null
+}
+
+/** Finds the outgoing association stored in the given grid column, if any. */
+function associationForColumn(
+  associations: readonly AssociationMeta[],
+  table: ConsoleTable | null,
+  columnName: string,
+): AssociationMeta | null {
+  const onColumn = (entry: AssociationMeta) =>
+    entry.column !== '' && entry.column.toLowerCase() === columnName.toLowerCase()
+  return (
+    associations.find(
+      (entry) =>
+        onColumn(entry) &&
+        entry.storage === 1 &&
+        (table === null || entry.table.toLowerCase() === table.table.toLowerCase()),
+    ) ??
+    (table === null ? associations.find(onColumn) ?? null : null)
+  )
+}
+
+/**
+ * Resolves an association to its referenced catalog entity. Mendix names
+ * associations `<SourceEntity>_<Association>`, and the target entity is
+ * usually `<Module>.<Association>` in some module (`CC.Customer_IDType` ->
+ * `ParCC.IDType`); System.owner/changedBy point at System.User.
+ */
+function resolveReferenceTarget(
+  association: AssociationMeta,
+  entities: readonly EntitySummary[],
+  sourceEntityName: string,
+): EntitySummary | null {
+  const short = association.name.includes('_')
+    ? association.name.slice(association.name.lastIndexOf('_') + 1)
+    : (association.name.split('.').pop() ?? association.name)
+  if (
+    association.name.toLowerCase().startsWith('system.') &&
+    (short.toLowerCase() === 'owner' || short.toLowerCase() === 'changedby')
+  ) {
+    return entities.find((entity) => entity.entityName === 'System.User') ?? null
+  }
+  const candidates = entities.filter(
+    (entity) =>
+      (entity.entityName.split('.').pop() ?? '').toLowerCase() === short.toLowerCase(),
+  )
+  if (candidates.length === 0) return null
+  if (candidates.length === 1) return candidates[0]!
+  const sourceModule = sourceEntityName.split('.')[0]?.toLowerCase()
+  return (
+    candidates.find(
+      (entity) => entity.entityName.split('.')[0]?.toLowerCase() === sourceModule,
+    ) ?? candidates[0]!
+  )
+}
+
+function quoteIdentForDialect(dialect: Dialect | undefined, ident: string): string {
+  return dialect === 'sqlserver'
+    ? `[${ident.replace(/\]/g, '')}]`
+    : `"${ident.replace(/"/g, '""')}"`
+}
+
+function sqlLiteralForValue(value: string): string {
+  const trimmed = value.trim()
+  if (/^-?\d+$/.test(trimmed)) return trimmed
+  return `'${value.replace(/'/g, "''")}'`
 }
 
 function csvCell(value: string | null): string {
@@ -131,7 +212,14 @@ interface StagedRow {
  * every staged edit to the queried table in one transaction, or **Delete**
  * (top toolbar) removes the selected row.
  */
-export function DataBrowser({ databaseName, queryResult = null, onResult }: DataBrowserProps) {
+export function DataBrowser({
+  databaseName,
+  queryResult = null,
+  onResult,
+  associations = [],
+  entities = [],
+  dialect,
+}: DataBrowserProps) {
   const pageSizeId = useId()
 
   const sentinelRef = useRef<HTMLDivElement | null>(null)
@@ -157,6 +245,13 @@ export function DataBrowser({ databaseName, queryResult = null, onResult }: Data
   const [selectedRowKey, setSelectedRowKey] = useState<string | null>(null)
   const [adding, setAdding] = useState(false)
   const [newRow, setNewRow] = useState<Record<string, string>>({})
+  const [fetchedAssociations, setFetchedAssociations] = useState<AssociationMeta[]>([])
+  const fetchedForEntityRef = useRef<string | null>(null)
+  const [refPopup, setRefPopup] = useState<RefPopupState | null>(null)
+  const [refRows, setRefRows] = useState<ConsoleQueryResult | null>(null)
+  const [refLoading, setRefLoading] = useState(false)
+  const [refError, setRefError] = useState('')
+  const refRequestRef = useRef(0)
 
   // A new console result starts from its first rows with no staged edits.
   useEffect(() => {
@@ -171,7 +266,20 @@ export function DataBrowser({ databaseName, queryResult = null, onResult }: Data
     setSelectedRowKey(null)
     setAdding(false)
     setNewRow({})
+    setRefPopup(null)
+    setRefRows(null)
+    setRefError('')
   }, [queryResult])
+
+  // Escape closes the References popup.
+  useEffect(() => {
+    if (refPopup === null) return
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === 'Escape') setRefPopup(null)
+    }
+    document.addEventListener('keydown', onKeyDown)
+    return () => document.removeEventListener('keydown', onKeyDown)
+  }, [refPopup])
 
   // The queried table's metadata (primary key, types) makes its result rows
   // editable exactly like browsed rows when the PK column is in the result.
@@ -209,6 +317,29 @@ export function DataBrowser({ databaseName, queryResult = null, onResult }: Data
       if (timer !== undefined) clearTimeout(timer)
     }
   }, [queryMode, queryEntity, databaseName])
+
+  // Preload the queried entity's associations so reference cells are known
+  // by click time (the HomePage detail load can lag behind a fresh query).
+  useEffect(() => {
+    if (!queryMode || queryEntity === undefined) return
+    if (fetchedForEntityRef.current === queryEntity) return
+    let cancelled = false
+    getEntity(queryEntity)
+      .then((detail) => {
+        if (cancelled) return
+        fetchedForEntityRef.current = queryEntity
+        setFetchedAssociations(detail.associations)
+      })
+      .catch(() => {
+        // The click handler loads on demand as a fallback.
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [queryMode, queryEntity])
+
+  const effectiveAssociations =
+    fetchedAssociations.length > 0 ? fetchedAssociations : associations
 
   function handlePageSizeChange(value: string) {
     setPageSizeInput(value)
@@ -391,6 +522,58 @@ export function DataBrowser({ databaseName, queryResult = null, onResult }: Data
     }
   }
 
+  /** Opens the References popup for a reference cell and queries its row. */
+  async function openReferences(
+    record: Record<string, string | null>,
+    columnName: string,
+    associationOverride?: AssociationMeta | null,
+  ) {
+    const association =
+      associationOverride ??
+      associationForColumn(effectiveAssociations, queryTable, columnName)
+    const targetEntity =
+      association === null
+        ? null
+        : resolveReferenceTarget(association, entities, queryTable?.entity ?? '')
+    const value = rowValue(record, columnName)
+    const requestId = refRequestRef.current + 1
+    refRequestRef.current = requestId
+    setRefPopup({ columnName, value, association, targetEntity })
+    setRefRows(null)
+    setRefError('')
+    if (association === null || targetEntity === null || value === null || value === '') {
+      setRefLoading(false)
+      return
+    }
+    setRefLoading(true)
+    const pkColumn = association.parentColumn === '' ? 'id' : association.parentColumn
+    const sql = `SELECT * FROM ${quoteIdentForDialect(dialect, targetEntity.tableName)} WHERE ${quoteIdentForDialect(dialect, pkColumn)} = ${sqlLiteralForValue(value)}`
+    try {
+      const result = await runConsoleQuery(sql)
+      if (refRequestRef.current !== requestId) return
+      if (result.kind === 'select') setRefRows(result)
+      else setRefError('The reference query returned no rows.')
+    } catch (loadError) {
+      if (refRequestRef.current === requestId) setRefError(errorMessage(loadError))
+    } finally {
+      if (refRequestRef.current === requestId) setRefLoading(false)
+    }
+  }
+
+  /** Opens the referenced table as a fresh SQL Console result. */
+  async function openReferencedTable() {
+    if (refPopup?.targetEntity == null) return
+    const target = refPopup.targetEntity
+    const sql = `SELECT * FROM ${quoteIdentForDialect(dialect, target.tableName)}`
+    setRefPopup(null)
+    try {
+      const result = await runConsoleQuery(sql)
+      onResult?.({ ...result, sql, entity: target.entityName, table: target.tableName })
+    } catch (openError) {
+      setError(errorMessage(openError))
+    }
+  }
+
   function discardChanges() {
     setStaged({})
     setActiveCell(null)
@@ -482,7 +665,7 @@ export function DataBrowser({ databaseName, queryResult = null, onResult }: Data
         {queryMode ? (
           queryEditable ? (
             <>
-              SQL query result below — click a cell to edit it, then press{' '}
+              SQL query result below — double-click a cell to edit it, then press{' '}
               <strong>Commit changes</strong>; click a row to select it for <strong>Delete</strong>.
             </>
           ) : (
@@ -670,9 +853,46 @@ export function DataBrowser({ databaseName, queryResult = null, onResult }: Data
                 .filter(Boolean)
                 .join(' ')
             }}
-            onCellClick={({ rowIndex, column }) =>
-              startCell(column, queryIdentityFor(recordFromColumns(queryColumnsRaw, visibleQueryRows[rowIndex]!)))
-            }
+            onCellClick={async ({ rowIndex, column }) => {
+              const record = recordFromColumns(queryColumnsRaw, visibleQueryRows[rowIndex]!)
+              let association = associationForColumn(
+                effectiveAssociations,
+                queryTable,
+                column.name,
+              )
+              if (
+                association === null &&
+                queryEntity !== undefined &&
+                fetchedForEntityRef.current !== queryEntity
+              ) {
+                // Associations for this queried table have not landed yet:
+                // load them now so a reference cell opens its popup instead
+                // of dropping straight into editing.
+                try {
+                  const detail = await getEntity(queryEntity)
+                  fetchedForEntityRef.current = queryEntity
+                  setFetchedAssociations(detail.associations)
+                  association = associationForColumn(
+                    detail.associations,
+                    queryTable,
+                    column.name,
+                  )
+                } catch {
+                  association = null
+                }
+              }
+              if (association !== null) {
+                void openReferences(record, column.name, association)
+                return
+              }
+              // Plain cells: single click only selects the row (via the row
+              // handler); editing starts on double-click.
+            }}
+            onCellDoubleClick={({ rowIndex, column }) => {
+              const record = recordFromColumns(queryColumnsRaw, visibleQueryRows[rowIndex]!)
+              setRefPopup(null)
+              startCell(column, queryIdentityFor(record))
+            }}
             renderCell={({ rowIndex, column }) => {
               const record = recordFromColumns(
                 queryColumnsRaw,
@@ -773,6 +993,71 @@ export function DataBrowser({ databaseName, queryResult = null, onResult }: Data
                 {stagedCount} unsaved {stagedCount === 1 ? 'change' : 'changes'}
               </span>
             )}
+          </div>
+        </div>
+      )}
+
+      {refPopup !== null && (
+        <div className="ref-overlay" onClick={() => setRefPopup(null)}>
+          <div
+            className="ref-popup"
+            role="dialog"
+            aria-modal="true"
+            aria-label="References"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div className="ref-head">
+              <span className="ref-title">
+                <Icon name="layers" />
+                References
+              </span>
+              <button
+                type="button"
+                className="btn-ghost"
+                aria-label="Close references"
+                onClick={() => setRefPopup(null)}
+              >
+                <Icon name="x" />
+              </button>
+            </div>
+            <div className="ref-row">
+              <label>Reference:</label>
+              <span className="ref-name">
+                {refPopup.targetEntity !== null
+                  ? `${refPopup.targetEntity.tableName} (${refPopup.association?.name ?? refPopup.columnName})`
+                  : (refPopup.association?.name ?? refPopup.columnName)}
+              </span>
+              <button
+                type="button"
+                className="btn-ghost"
+                disabled={refPopup.targetEntity === null}
+                onClick={() => void openReferencedTable()}
+              >
+                Open
+              </button>
+            </div>
+            {refPopup.value === null || refPopup.value === '' ? (
+              <p className="insert-hint">No reference value in this cell.</p>
+            ) : refLoading ? (
+              <p className="insert-hint">Loading reference…</p>
+            ) : refError !== '' ? (
+              <p className="error-message" role="alert">
+                {refError}
+              </p>
+            ) : refRows !== null ? (
+              (refRows.rows?.length ?? 0) > 0 ? (
+                <div className="ref-grid">
+                  <ResultGrid
+                    columns={(refRows.columns ?? []).map((name) => ({ name }))}
+                    rows={refRows.rows ?? []}
+                  />
+                </div>
+              ) : (
+                <p className="insert-hint">No referenced row found.</p>
+              )
+            ) : refPopup.targetEntity === null ? (
+              <p className="insert-hint">Referenced table not found in the catalog.</p>
+            ) : null}
           </div>
         </div>
       )}
