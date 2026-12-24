@@ -10,6 +10,7 @@ import {
 } from '../api/client'
 import { rateText } from '../rate'
 import { BusyButton } from './BusyButton'
+import { Icon } from './Icon'
 import { Pager } from './Pager'
 import { ProgressBar } from './ProgressBar'
 import { SystemUserPicker } from './SystemUserPicker'
@@ -206,6 +207,7 @@ export function BulkImportPanel({ entity, databaseName, systemUserId: systemUser
           busy={templateLoading}
           progressLabel="Template progress"
         >
+          <Icon name="download" />
           {templateLoading ? 'Building template...' : 'Export SQL template'}
         </BusyButton>
         <span className="insert-hint">
@@ -299,6 +301,7 @@ export function BulkImportPanel({ entity, databaseName, systemUserId: systemUser
             }}
             progressLabel="Import progress"
           >
+            <Icon name="upload" />
             {executing ? 'Importing...' : 'Import'}
           </BusyButton>
           {importJob !== null && importJob.status !== 'done' && (

@@ -10,6 +10,7 @@ import {
 import { paginate } from '../pagination'
 import { rateText } from '../rate'
 import { BusyButton } from './BusyButton'
+import { Icon } from './Icon'
 import { Pager } from './Pager'
 
 /** Invalid ids shown per page; a table can have thousands. */
@@ -144,6 +145,7 @@ export function PatchPanel({ entity, databaseName }: PatchPanelProps) {
         busy={previewing}
         progressLabel="Patch scan progress"
       >
+        <Icon name="wrench" />
         {previewing ? 'Scanning...' : 'Patch table'}
       </BusyButton>
 
@@ -221,6 +223,7 @@ export function PatchPanel({ entity, databaseName }: PatchPanelProps) {
             }}
             progressLabel="Patch progress"
           >
+            <Icon name="play" />
             {executing ? 'Executing...' : 'Execute'}
           </BusyButton>
           {executing && patchJob !== null && (

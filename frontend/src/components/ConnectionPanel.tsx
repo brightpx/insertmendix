@@ -13,6 +13,7 @@ import {
   type SavedConnection,
 } from '../connectionForm'
 import { BusyButton } from './BusyButton'
+import { Icon } from './Icon'
 import { ConnectionFields } from './ConnectionFields'
 
 interface ConnectionPanelProps {
@@ -235,7 +236,7 @@ export function ConnectionPanel({
           aria-label="Close connection popup"
           onClick={handleCancel}
         >
-          ×
+          <Icon name="x" />
         </button>
       )}
       <h2 id={headingId}>Connection</h2>
@@ -261,10 +262,12 @@ export function ConnectionPanel({
             busy={testing}
             progressLabel="Test connection progress"
           >
+            <Icon name="activity" />
             {testing ? 'Testing...' : 'Test Connection'}
           </BusyButton>
           <span className="spacer" />
           <button type="button" onClick={handleCancel} disabled={busy}>
+            <Icon name="x" />
             Cancel
           </button>
           <BusyButton
@@ -273,6 +276,7 @@ export function ConnectionPanel({
             busy={connecting}
             progressLabel="Connect progress"
           >
+            <Icon name="plug" />
             {connecting ? 'Connecting...' : 'Connect'}
           </BusyButton>
         </div>

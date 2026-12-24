@@ -1,3 +1,5 @@
+import { Icon } from './Icon'
+
 export interface PagerProps {
   /** Current 1-based page (already clamped by paginate). */
   page: number
@@ -31,6 +33,7 @@ export function Pager({
         onClick={() => onPageChange(Math.max(1, current - 1))}
         disabled={current <= 1}
       >
+        <Icon name="chevron-left" />
         Previous
       </button>
       <span className="rows-page-info">
@@ -42,6 +45,7 @@ export function Pager({
         disabled={current >= totalPages}
       >
         Next
+        <Icon name="chevron-right" />
       </button>
     </div>
   )

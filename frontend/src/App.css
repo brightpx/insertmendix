@@ -59,6 +59,10 @@
 
 button {
   font: inherit;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
   color: var(--text-h);
   background: var(--accent-bg);
   border: 1px solid var(--accent-border);
@@ -541,6 +545,17 @@ input::placeholder {
 
 .busy-button button {
   width: 100%;
+}
+
+.btn-icon {
+  width: 15px;
+  height: 15px;
+  flex: none;
+}
+
+.modal-close .btn-icon {
+  width: 16px;
+  height: 16px;
 }
 
 .progress {

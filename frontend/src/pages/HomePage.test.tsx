@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+﻿import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { HomePage } from './HomePage'
 
@@ -77,7 +77,7 @@ const orderDetail = {
 }
 
 function openConnectionForm() {
-  fireEvent.click(screen.getByRole('button', { name: '+ Add connection' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Add connection' }))
 }
 
 function fillConnectionForm() {
@@ -167,7 +167,7 @@ describe('HomePage', () => {
     expect(screen.getByLabelText('Name row 1')).toBeInTheDocument()
 
     // After the first connect the form is hidden: reopen it from the sidebar.
-    fireEvent.click(screen.getByRole('button', { name: '+ Add connection' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Add connection' }))
     fillConnectionForm()
     fireEvent.click(screen.getByRole('button', { name: 'Connect' }))
 
@@ -192,7 +192,7 @@ describe('HomePage', () => {
     await screen.findByRole('columnheader', { name: 'Name' })
     expect(screen.queryByRole('heading', { name: 'Add connection' })).not.toBeInTheDocument()
 
-    fireEvent.click(screen.getByRole('button', { name: '+ Add connection' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Add connection' }))
     expect(screen.getByRole('heading', { name: 'Add connection' })).toBeInTheDocument()
     // It is a popup over a backdrop, with the form empty again.
     expect(document.querySelector('.connection-backdrop')).not.toBeNull()
@@ -463,17 +463,18 @@ describe('HomePage', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
     expect(heading()).not.toBeInTheDocument()
 
-    fireEvent.click(screen.getByRole('button', { name: '+ Add connection' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Add connection' }))
     expect(heading()).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Close connection popup' }))
     expect(heading()).not.toBeInTheDocument()
 
-    fireEvent.click(screen.getByRole('button', { name: '+ Add connection' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Add connection' }))
     fireEvent.click(document.querySelector('.connection-backdrop')!)
     expect(heading()).not.toBeInTheDocument()
 
-    fireEvent.click(screen.getByRole('button', { name: '+ Add connection' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Add connection' }))
     fireEvent.keyDown(window, { key: 'Escape' })
     expect(heading()).not.toBeInTheDocument()
   })
 })
+

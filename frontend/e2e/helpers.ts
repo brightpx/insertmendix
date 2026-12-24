@@ -1,4 +1,4 @@
-import { expect, type Page } from '@playwright/test'
+﻿import { expect, type Page } from '@playwright/test'
 
 /**
  * Shared steps for the end-to-end specs, which drive the real UI against the
@@ -31,7 +31,7 @@ export const hasConnection =
 export async function connectThroughUi(page: Page): Promise<string> {
   await page.goto('/')
   // A fresh page keeps the connection popup closed; the sidebar opens it.
-  await page.getByRole('button', { name: '+ Add connection', exact: true }).click()
+  await page.getByRole('button', { name: 'Add connection', exact: true }).click()
   await page.getByLabel('Dialect', { exact: true }).selectOption('sqlserver')
   await page.getByLabel('Host', { exact: true }).fill(connection.host)
   await page.getByLabel('Port', { exact: true }).fill(connection.port)
@@ -78,3 +78,4 @@ export async function addRowsAndEditCell(page: Page, count: number): Promise<str
 
   return label.replace(/ row \d+$/, '')
 }
+

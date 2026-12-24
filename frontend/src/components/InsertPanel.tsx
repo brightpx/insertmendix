@@ -20,6 +20,7 @@ import { rateText } from '../rate'
 import type { AttributeMeta, RowDraft } from '../types'
 import { BusyButton } from './BusyButton'
 import { ConnectionFields } from './ConnectionFields'
+import { Icon } from './Icon'
 import { SystemUserPicker } from './SystemUserPicker'
 
 /** How long the rows must be quiet before the advisory preview is requested. */
@@ -341,6 +342,7 @@ export function InsertPanel({
           aria-controls={directPanelId}
           onClick={() => setTab('direct')}
         >
+          <Icon name="zap" />
           Direct
         </button>
         <button
@@ -351,6 +353,7 @@ export function InsertPanel({
           aria-controls={mxcliPanelId}
           onClick={() => setTab('mxcli')}
         >
+          <Icon name="terminal" />
           mxcli
         </button>
       </div>
@@ -422,6 +425,7 @@ export function InsertPanel({
             }}
             progressLabel="Insert progress"
           >
+            <Icon name="play" />
             {executing ? 'Executing...' : 'Execute'}
           </BusyButton>
 
@@ -494,6 +498,7 @@ export function InsertPanel({
               }}
               progressLabel="Stage rows progress"
             >
+              <Icon name="layers" />
               Stage rows
             </BusyButton>
             <BusyButton
@@ -503,6 +508,7 @@ export function InsertPanel({
               busy={mxcliBusy === 'script'}
               progressLabel="Show script progress"
             >
+              <Icon name="file-text" />
               Show script
             </BusyButton>
             <BusyButton
@@ -514,6 +520,7 @@ export function InsertPanel({
               busy={mxcliBusy === 'run'}
               progressLabel="Run mxcli progress"
             >
+              <Icon name="play" />
               Run mxcli
             </BusyButton>
           </div>

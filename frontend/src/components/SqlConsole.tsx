@@ -1,6 +1,7 @@
 import { useId, useState } from 'react'
 import { runConsoleQuery, type ConsoleQueryResult } from '../api/client'
 import { BusyButton } from './BusyButton'
+import { Icon } from './Icon'
 
 export interface SqlConsoleProps {
   /** The connected database's name; empty until connected. */
@@ -97,6 +98,7 @@ export function SqlConsole({ databaseName }: SqlConsoleProps) {
           busy={running}
           progressLabel="Query progress"
         >
+          <Icon name="play" />
           {running ? 'Running...' : 'Run query'}
         </BusyButton>
         <div className="form-field console-confirm-field">

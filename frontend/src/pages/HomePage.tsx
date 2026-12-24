@@ -15,6 +15,7 @@ import { BulkImportPanel } from '../components/BulkImportPanel'
 import { ConnectionPanel } from '../components/ConnectionPanel'
 import { ConnectionSidebar } from '../components/ConnectionSidebar'
 import { DataBrowser } from '../components/DataBrowser'
+import { Icon } from '../components/Icon'
 import { InsertPanel } from '../components/InsertPanel'
 import { PatchPanel } from '../components/PatchPanel'
 import { PatchSqlPanel } from '../components/PatchSqlPanel'
@@ -373,6 +374,7 @@ export function HomePage() {
             aria-pressed={workspace === 'insert'}
             onClick={() => setWorkspace('insert')}
           >
+            <Icon name="zap" />
             Insert
           </button>
           <button
@@ -381,6 +383,7 @@ export function HomePage() {
             aria-pressed={workspace === 'data'}
             onClick={() => setWorkspace('data')}
           >
+            <Icon name="table" />
             Data Browser
           </button>
           <button
@@ -389,6 +392,7 @@ export function HomePage() {
             aria-pressed={workspace === 'sql'}
             onClick={() => setWorkspace('sql')}
           >
+            <Icon name="terminal" />
             SQL Console
           </button>
         </nav>

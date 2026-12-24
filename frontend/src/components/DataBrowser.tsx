@@ -7,6 +7,7 @@ import {
   type ConsoleRowsPage,
   type EntitySummary,
 } from '../api/client'
+import { Icon } from './Icon'
 import { Pager } from './Pager'
 
 export interface DataBrowserProps {
@@ -308,6 +309,7 @@ export function DataBrowser({ entity, entities, onSelectEntity, databaseName }: 
             />
           </div>
           <button type="submit" disabled={busy}>
+            <Icon name="search" />
             Search
           </button>
           <button
@@ -315,6 +317,7 @@ export function DataBrowser({ entity, entities, onSelectEntity, databaseName }: 
             onClick={clearSearch}
             disabled={busy || (search === '' && searchInput === '')}
           >
+            <Icon name="x" />
             Clear
           </button>
         </form>
@@ -330,6 +333,7 @@ export function DataBrowser({ entity, entities, onSelectEntity, databaseName }: 
             }}
             disabled={data === null || !editable || saving || busy}
           >
+            <Icon name="plus" />
             Add row
           </button>
           <button
@@ -337,6 +341,7 @@ export function DataBrowser({ entity, entities, onSelectEntity, databaseName }: 
             onClick={() => void commitChanges()}
             disabled={stagedCount === 0 || saving || busy}
           >
+            <Icon name="check" />
             Commit changes
           </button>
           <button
@@ -344,9 +349,11 @@ export function DataBrowser({ entity, entities, onSelectEntity, databaseName }: 
             onClick={discardChanges}
             disabled={stagedCount === 0 || saving || busy}
           >
+            <Icon name="undo" />
             Discard changes
           </button>
           <button type="button" onClick={reload} disabled={busy}>
+            <Icon name="refresh" />
             Refresh
           </button>
         </div>
@@ -418,6 +425,7 @@ export function DataBrowser({ entity, entities, onSelectEntity, databaseName }: 
                     ))}
                     <td className="data-row-actions">
                       <button type="button" onClick={() => void insertRow()} disabled={saving}>
+                        <Icon name="save" />
                         Save
                       </button>
                       <button
@@ -428,6 +436,7 @@ export function DataBrowser({ entity, entities, onSelectEntity, databaseName }: 
                         }}
                         disabled={saving}
                       >
+                        <Icon name="x" />
                         Cancel
                       </button>
                     </td>
@@ -495,6 +504,7 @@ export function DataBrowser({ entity, entities, onSelectEntity, databaseName }: 
                               onClick={() => void confirmDelete(row)}
                               disabled={saving}
                             >
+                              <Icon name="trash" />
                               Confirm delete
                             </button>
                             <button
@@ -502,6 +512,7 @@ export function DataBrowser({ entity, entities, onSelectEntity, databaseName }: 
                               onClick={() => setPendingDelete(null)}
                               disabled={saving}
                             >
+                              <Icon name="x" />
                               Cancel
                             </button>
                           </>
@@ -511,6 +522,7 @@ export function DataBrowser({ entity, entities, onSelectEntity, databaseName }: 
                             onClick={() => setPendingDelete(rowKey)}
                             disabled={!editable || saving || adding}
                           >
+                            <Icon name="trash" />
                             Delete
                           </button>
                         )}

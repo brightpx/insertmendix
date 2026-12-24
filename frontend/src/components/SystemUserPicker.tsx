@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react'
 import { searchSystemUsers, type SystemUserSummary } from '../api/client'
+import { Icon } from './Icon'
 
 export interface SystemUserPickerProps {
   /** The input's id, so an external label can point at it (optional). */
@@ -204,6 +205,7 @@ export function SystemUserPicker({ id: idProp, value, onChange }: SystemUserPick
                   onClick={loadMore}
                   disabled={loadingMore}
                 >
+                  <Icon name="chevron-down" />
                   {loadingMore ? 'Loading more…' : 'Load more'}
                 </button>
               </li>

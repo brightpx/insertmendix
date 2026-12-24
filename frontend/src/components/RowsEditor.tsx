@@ -3,6 +3,7 @@ import type { AssociationMeta } from '../api/client'
 import { paginate } from '../pagination'
 import { Pager } from './Pager'
 import { attributeKind, type AttributeKind, type AttributeMeta, type RowDraft } from '../types'
+import { Icon } from './Icon'
 
 /** Upper bound for a single bulk add; more rows at once is a mistake, not a plan. */
 const MAX_BULK_ROWS = 1000
@@ -253,6 +254,7 @@ export function RowsEditor({
                           aria-label={`Delete row ${rowNumber}`}
                           onClick={() => deleteRow(row.key)}
                         >
+                          <Icon name="trash" />
                           Delete
                         </button>
                       </td>
@@ -281,6 +283,7 @@ export function RowsEditor({
 
           <div className="rows-actions">
             <button type="button" onClick={() => addRows(1)}>
+              <Icon name="plus" />
               Add row
             </button>
             <label htmlFor={bulkId}>Empty rows to add</label>
@@ -293,6 +296,7 @@ export function RowsEditor({
               onChange={(event) => setBulk(event.target.value)}
             />
             <button type="button" onClick={() => addRows(bulkCount(bulk))}>
+              <Icon name="layers" />
               Add empty rows
             </button>
           </div>

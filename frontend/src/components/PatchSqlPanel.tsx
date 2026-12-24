@@ -11,6 +11,7 @@ import {
 import { paginate } from '../pagination'
 import { rateText } from '../rate'
 import { BusyButton } from './BusyButton'
+import { Icon } from './Icon'
 import { Pager } from './Pager'
 import { ProgressBar } from './ProgressBar'
 
@@ -266,6 +267,7 @@ export function PatchSqlPanel({ databaseName }: PatchSqlPanelProps) {
             }}
             progressLabel="Patch SQL execute progress"
           >
+            <Icon name="play" />
             {executing ? 'Executing...' : 'Execute'}
           </BusyButton>
           {executing && runJob !== null && (

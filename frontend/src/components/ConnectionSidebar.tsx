@@ -2,6 +2,7 @@ import { useId, useState } from 'react'
 import type { EntitySummary } from '../api/client'
 import { savedSummary, type SavedConnection } from '../connectionForm'
 import { paginate } from '../pagination'
+import { Icon } from './Icon'
 import { Pager } from './Pager'
 
 /** Tables shown per page in the sidebar list. */
@@ -66,7 +67,8 @@ export function ConnectionSidebar({
     <aside className="panel sidebar" aria-labelledby={headingId}>
       <h2 id={headingId}>Connections</h2>
       <button type="button" className="sidebar-add-button" onClick={onAddConnection}>
-        + Add connection
+        <Icon name="plus" />
+        Add connection
       </button>
       {savedConnections.length === 0 ? (
         <p className="insert-hint">
@@ -91,12 +93,15 @@ export function ConnectionSidebar({
               </span>
               <span className="saved-connection-actions">
                 <button type="button" onClick={() => onEdit(entry)}>
+                  <Icon name="pencil" />
                   Edit
                 </button>
                 <button type="button" onClick={() => onConnectNow(entry)}>
+                  <Icon name="plug" />
                   Connect now
                 </button>
                 <button type="button" onClick={() => onRemove(entry.name)}>
+                  <Icon name="trash" />
                   Delete
                 </button>
               </span>
