@@ -1,5 +1,5 @@
 import express, { type Response, type Router } from 'express';
-import type { MendixDb } from '../db/MendixDb';
+import type { DbNotice, MendixDb } from '../db/MendixDb';
 import { placeholder, quoteIdent } from '../sql/dialect';
 import { connectedDb } from './connectionRoutes';
 import type { SessionStore } from './sessionStore';
@@ -147,6 +147,22 @@ export function unicodeStringLiterals(sql: string): string {
 
 function escapeLike(value: string): string {
   return value.replace(/[\\%_]/g, (char) => `\\${char}`);
+}
+
+/** One database notice as psql prints it (severity, message, detail, hint). */
+export function formatNotice(notice: DbNotice): string {
+  const severity = notice.severity ?? 'NOTICE';
+  const lines = [`${severity}:  ${notice.message ?? ''}`];
+  if (notice.detail !== undefined && notice.detail !== '') {
+    lines.push(`DETAIL:  ${notice.detail}`);
+  }
+  if (notice.hint !== undefined && notice.hint !== '') {
+    lines.push(`HINT:  ${notice.hint}`);
+  }
+  if (notice.where !== undefined && notice.where !== '') {
+    lines.push(`CONTEXT:  ${notice.where}`);
+  }
+  return lines.join('\n');
 }
 
 /**
@@ -684,6 +700,14 @@ export function createConsoleRouter({ sessions }: ConsoleRouterOptions): Router 
         ['SELECT', 'SHOW', 'EXPLAIN', 'DESCRIBE', 'DESC', 'VALUES'].includes(firstWord) && !looksWrite;
 
       const startedAt = Date.now();
+      // PostgreSQL notices (DO block RAISE NOTICE, warnings, ...) travel
+      // back with the response so the SQL Console can show them like psql.
+      const notices: string[] = []
+      const options = {
+        onNotice: (notice: DbNotice) => {
+          notices.push(formatNotice(notice));
+        },
+      };
       if (readOnly) {
         // Results come back in 1000-row pages: the first page runs with the
         // query, later pages ({offset}) load as the grid scrolls to the
@@ -712,7 +736,7 @@ export function createConsoleRouter({ sessions }: ConsoleRouterOptions): Router 
         let rowCount: number;
         let truncated = false;
         if (page !== null) {
-          rawRows = await db.query<Record<string, unknown>>(page.sql);
+          rawRows = await db.query<Record<string, unknown>>(page.sql, undefined, options);
           if (offset === 0) {
             if (rawRows.length >= page.limit && page.limit >= limit) {
               // A full page came back: count the true total in the database.
@@ -741,7 +765,7 @@ export function createConsoleRouter({ sessions }: ConsoleRouterOptions): Router 
           }
         } else {
           const cappedSql = capSelectRows(sql, db.dialect, limit);
-          const fetched = await db.query<Record<string, unknown>>(cappedSql);
+          const fetched = await db.query<Record<string, unknown>>(cappedSql, undefined, options);
           rawRows = fetched.slice(0, limit);
           rowCount = fetched.length;
           truncated =
@@ -755,12 +779,20 @@ export function createConsoleRouter({ sessions }: ConsoleRouterOptions): Router 
           rowCount,
           truncated,
           durationMs: Date.now() - startedAt,
+          ...(notices.length > 0 ? { notices } : {}),
         });
         return;
       }
 
-      const affected = await db.transaction(async (tx) => tx.execute(sql));
-      res.json({ kind: 'write', affected, durationMs: Date.now() - startedAt });
+      const affected = await db.transaction(async (tx) =>
+        tx.execute(sql, undefined, options),
+      );
+      res.json({
+        kind: 'write',
+        affected,
+        durationMs: Date.now() - startedAt,
+        ...(notices.length > 0 ? { notices } : {}),
+      });
     } catch (error) {
       respondConsoleError(res, error, 'Could not run the query');
     }

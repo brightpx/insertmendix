@@ -95,6 +95,29 @@ describe('computeSqlSuggestions', () => {
     )
   })
 
+  it('does not append a table alias after INSERT INTO (that is a syntax error)', () => {
+    const text = 'INSERT INTO cc$cu'
+    const result = computeSqlSuggestions({
+      text,
+      pos: text.length,
+      entities,
+      columnsByEntity: new Map(),
+    })
+    const option = result?.options.find((entry) => entry.label === 'cc$customer')
+    // No custom apply: the default inserts the label only.
+    // `INSERT INTO cc$customer cc (...)` would not parse.
+    expect(option?.apply).toBeUndefined()
+
+    // Auto-aliasing on run must likewise skip the INTO target and alias the
+    // FROM table instead.
+    expect(
+      applyAutoAliases(
+        'INSERT INTO cc$customer SELECT cc.active FROM cc$customer',
+        entities,
+      ),
+    ).toBe('INSERT INTO cc$customer SELECT cc.active FROM cc$customer cc')
+  })
+
   it('auto-aliases a qualifier with no FROM alias so the query cannot error on it', () => {
     expect(
       applyAutoAliases('SELECT * FROM cc$customer WHERE cc.active = 0', entities),
@@ -115,6 +138,102 @@ describe('computeSqlSuggestions', () => {
     expect(
       applyAutoAliases('SELECT * FROM cc$customer WHERE other.active = 0', entities),
     ).toBe('SELECT * FROM cc$customer WHERE other.active = 0')
+  })
+
+  it('shortens the administration module alias to am everywhere', () => {
+    const adminEntities = [
+      ...entities,
+      {
+        entityName: 'Administration.Channel',
+        tableName: 'administration$channel',
+        specialization: false,
+      },
+    ]
+    expect(aliasForTable('administration$channel')).toBe('am')
+    expect(aliasForTable('administration$api')).toBe('am')
+
+    // A completion accepted after FROM appends the short alias.
+    const text = 'SELECT * FROM administration$chan'
+    const result = computeSqlSuggestions({
+      text,
+      pos: text.length,
+      entities: adminEntities,
+      columnsByEntity: new Map(),
+    })
+    const option = result?.options.find(
+      (entry) => entry.label === 'administration$channel',
+    )
+    const apply = option?.apply
+    expect(apply).toBeTypeOf('function')
+    if (typeof apply !== 'function') throw new Error('expected a completion apply function')
+    let dispatched: unknown
+    const fakeView = {
+      state: {
+        doc: {
+          length: text.length,
+          sliceString: (from: number, to: number) => text.slice(from, to),
+        },
+      },
+      dispatch: (spec: unknown) => {
+        dispatched = spec
+      },
+    }
+    apply(fakeView as never, option!, result!.from, text.length)
+    expect(dispatched).toEqual(
+      expect.objectContaining({
+        changes: {
+          from: result!.from,
+          to: text.length,
+          insert: 'administration$channel am',
+        },
+      }),
+    )
+
+    // The run-time auto-alias uses the same short alias.
+    expect(
+      applyAutoAliases(
+        'SELECT * FROM administration$channel WHERE am.active = 0',
+        adminEntities,
+      ),
+    ).toBe('SELECT * FROM administration$channel am WHERE am.active = 0')
+
+    // Existing alias text (any spelling, e.g. the old long alias) is not
+    // duplicated with a second alias after the completion.
+    const full = 'SELECT * FROM administration$chan administration'
+    const cursor = 'SELECT * FROM administration$chan'.length
+    const result2 = computeSqlSuggestions({
+      text: full,
+      pos: cursor,
+      entities: adminEntities,
+      columnsByEntity: new Map(),
+    })
+    const option2 = result2?.options.find(
+      (entry) => entry.label === 'administration$channel',
+    )
+    const apply2 = option2?.apply
+    if (typeof apply2 !== 'function') throw new Error('expected a completion apply function')
+    let dispatched2: unknown
+    const fakeView2 = {
+      state: {
+        doc: {
+          length: full.length,
+          sliceString: (from: number, to: number) => full.slice(from, to),
+        },
+      },
+      dispatch: (spec: unknown) => {
+        dispatched2 = spec
+      },
+    }
+    apply2(fakeView2 as never, option2!, result2!.from, cursor)
+    expect(dispatched2).toEqual(
+      expect.objectContaining({
+        changes: {
+          from: result2!.from,
+          to: cursor,
+          insert: 'administration$channel',
+        },
+      }),
+    )
   })
 
   it('suggests columns of the mentioned table in the SELECT list', () => {
@@ -243,6 +362,37 @@ describe('SqlConsole', () => {
     expect(JSON.parse(String(init.body))).toEqual({
       sql: "UPDATE [customer] SET [name] = 'x'",
     })
+  })
+
+  it('shows PostgreSQL notices returned with a DO block result', async () => {
+    const fetchMock = vi.fn(async () =>
+      jsonResponse({
+        kind: 'write',
+        affected: 0,
+        durationMs: 5,
+        notices: [
+          'NOTICE:  short_id 776 -> table "administration$channel"',
+          'WARNING:  careful\nDETAIL:  some detail',
+        ],
+      }),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+
+    render(
+      <SqlConsole
+        databaseName="mendix"
+        entities={entities}
+        dialect="postgres"
+        initialSql="DO $$ BEGIN RAISE NOTICE 'hi'; END $$;"
+      />,
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Run query' }))
+
+    const messages = await screen.findByRole('status', { name: 'Database messages' })
+    expect(messages).toHaveTextContent(/NOTICE:\s+short_id 776 -> table "administration\$channel"/)
+    expect(messages).toHaveTextContent(/WARNING:\s+careful/)
+    expect(messages).toHaveTextContent(/DETAIL:\s+some detail/)
+    expect(screen.getByText(/Executed: 0 rows affected/)).toBeInTheDocument()
   })
 
   it('runs the query on Ctrl+Enter', async () => {

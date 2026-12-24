@@ -1,6 +1,25 @@
 import { Pool, type PoolClient } from 'pg';
 import { quoteIdent } from '../sql/dialect';
-import type { ConnectionConfig, MendixDb } from './MendixDb';
+import type { ConnectionConfig, DbNotice, MendixDb, QueryOptions } from './MendixDb';
+
+/**
+ * Runs one statement on a pg client with its `notice` events routed to
+ * `options.onNotice` (psql-style NOTICE/WARNING messages), detaching the
+ * listener afterwards so a pooled client is left exactly as it was found.
+ */
+function withNotices<T>(
+  client: PoolClient,
+  options: QueryOptions | undefined,
+  work: () => Promise<T>,
+): Promise<T> {
+  const onNotice = options?.onNotice;
+  if (onNotice === undefined) return work();
+  const listener = (notice: unknown) => onNotice(notice as DbNotice);
+  client.on('notice', listener);
+  return work().finally(() => {
+    client.removeListener('notice', listener);
+  });
+}
 
 /**
  * Creates the pg pool with the error guard every pool needs: when an idle
@@ -37,14 +56,22 @@ class PgTransactionMendixDb implements MendixDb {
     readonly database: string,
   ) {}
 
-  async query<T>(sql: string, params?: unknown[]): Promise<T[]> {
-    const result = await this.client.query(sql, params);
-    return result.rows as T[];
+  async query<T>(
+    sql: string,
+    params?: unknown[],
+    options?: QueryOptions,
+  ): Promise<T[]> {
+    return withNotices(this.client, options, async () => {
+      const result = await this.client.query(sql, params);
+      return result.rows as T[];
+    });
   }
 
-  async execute(sql: string, params?: unknown[]): Promise<number> {
-    const result = await this.client.query(sql, params);
-    return result.rowCount ?? 0;
+  async execute(sql: string, params?: unknown[], options?: QueryOptions): Promise<number> {
+    return withNotices(this.client, options, async () => {
+      const result = await this.client.query(sql, params);
+      return result.rowCount ?? 0;
+    });
   }
 
   async transaction<T>(): Promise<T> {
@@ -77,21 +104,29 @@ export class PgMendixDb implements MendixDb {
     this.database = config.database;
   }
 
-  async query<T>(sql: string, params?: unknown[]): Promise<T[]> {
+  async query<T>(
+    sql: string,
+    params?: unknown[],
+    options?: QueryOptions,
+  ): Promise<T[]> {
     const client = await this.client();
     try {
-      const result = await client.query(sql, params);
-      return result.rows as T[];
+      return await withNotices(client, options, async () => {
+        const result = await client.query(sql, params);
+        return result.rows as T[];
+      });
     } finally {
       client.release();
     }
   }
 
-  async execute(sql: string, params?: unknown[]): Promise<number> {
+  async execute(sql: string, params?: unknown[], options?: QueryOptions): Promise<number> {
     const client = await this.client();
     try {
-      const result = await client.query(sql, params);
-      return result.rowCount ?? 0;
+      return await withNotices(client, options, async () => {
+        const result = await client.query(sql, params);
+        return result.rowCount ?? 0;
+      });
     } finally {
       client.release();
     }

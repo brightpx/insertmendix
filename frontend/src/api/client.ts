@@ -671,6 +671,8 @@ export interface ConsoleQueryResult {
   table?: string
   /** The SQL text that produced this result (attached by the SQL Console). */
   sql?: string
+  /** Database notices (PostgreSQL NOTICE/WARNING) formatted like psql. */
+  notices?: string[]
 }
 
 /**

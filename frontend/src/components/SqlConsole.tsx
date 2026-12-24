@@ -764,6 +764,16 @@ export function SqlConsole({
         </p>
       )}
 
+      {result !== null && (result.notices?.length ?? 0) > 0 && (
+        <div className="sql-notices" role="status" aria-label="Database messages">
+          {result.notices!.map((notice, index) => (
+            <pre key={index} className="sql-notice">
+              {notice}
+            </pre>
+          ))}
+        </div>
+      )}
+
       {result !== null && result.kind === 'write' && (
         <p className="result-message">
           Executed: {result.affected ?? 0} {(result.affected ?? 0) === 1 ? 'row' : 'rows'} affected

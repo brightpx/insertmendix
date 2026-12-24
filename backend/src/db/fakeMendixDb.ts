@@ -1,5 +1,5 @@
 import type { Dialect } from '../sql/dialect';
-import type { MendixDb } from './MendixDb';
+import type { DbNotice, MendixDb, QueryOptions } from './MendixDb';
 
 /** A SQL pattern: a `RegExp` tested against the statement, or a substring. */
 export type SqlPattern = RegExp | string;
@@ -19,6 +19,11 @@ export interface FakeMendixDbOptions {
    * real statement fails (a constraint violation, a dead connection, ...).
    */
   failOn?: SqlPattern;
+  /**
+   * Notices the fake raises for every statement through `options.onNotice`
+   * (PostgreSQL NOTICE/WARNING messages).
+   */
+  notices?: DbNotice[];
 }
 
 function matches(pattern: SqlPattern, sql: string): boolean {
@@ -52,6 +57,7 @@ export class FakeMendixDb implements MendixDb {
 
   private readonly responses: [SqlPattern, unknown[]][];
   private readonly failOn?: SqlPattern;
+  private readonly notices: DbNotice[];
   private inTransaction = false;
   private closed = false;
 
@@ -64,15 +70,18 @@ export class FakeMendixDb implements MendixDb {
     this.dialect = dialect;
     this.database = options.database ?? 'test';
     this.failOn = options.failOn;
+    this.notices = options.notices ?? [];
   }
 
-  async query<T>(sql: string, params: unknown[] = []): Promise<T[]> {
+  async query<T>(sql: string, params: unknown[] = [], options?: QueryOptions): Promise<T[]> {
     this.record(sql, params);
+    this.emitNotices(options);
     return this.rows(sql) as T[];
   }
 
-  async execute(sql: string, params: unknown[] = []): Promise<number> {
+  async execute(sql: string, params: unknown[] = [], options?: QueryOptions): Promise<number> {
     this.record(sql, params);
+    this.emitNotices(options);
     return this.rows(sql).length;
   }
 
@@ -103,6 +112,12 @@ export class FakeMendixDb implements MendixDb {
   /** Whether {@link close} has been called. */
   get isClosed(): boolean {
     return this.closed;
+  }
+
+  /** Delivers the fake's notices to the caller's listener, if any. */
+  private emitNotices(options: QueryOptions | undefined): void {
+    if (options?.onNotice === undefined) return;
+    for (const notice of this.notices) options.onNotice(notice);
   }
 
   /** Records a statement, then throws it if it matches {@link failOn}. */

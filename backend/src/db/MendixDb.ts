@@ -15,6 +15,28 @@ export interface ConnectionConfig {
 }
 
 /**
+ * One database notice raised while a statement ran (PostgreSQL NOTICE,
+ * WARNING, INFO, ... - what psql prints above the result).
+ */
+export interface DbNotice {
+  severity?: string;
+  message?: string;
+  detail?: string;
+  hint?: string;
+  where?: string;
+}
+
+/** Optional hooks for one statement execution. */
+export interface QueryOptions {
+  /**
+   * Called for each database notice raised while the statement runs. Only
+   * drivers that report notices invoke it (PostgreSQL does; SQL Server's
+   * driver has no equivalent wired yet).
+   */
+  onNotice?: (notice: DbNotice) => void;
+}
+
+/**
  * The small database surface the rest of the backend depends on: reads
  * ({@link MendixDb.query}), writes ({@link MendixDb.execute}), transactions
  * ({@link MendixDb.transaction}) and closing.
@@ -24,9 +46,9 @@ export interface ConnectionConfig {
  */
 export interface MendixDb {
   /** Runs a SELECT and returns its rows. */
-  query<T>(sql: string, params?: unknown[]): Promise<T[]>;
+  query<T>(sql: string, params?: unknown[], options?: QueryOptions): Promise<T[]>;
   /** Runs a statement and returns the number of affected rows. */
-  execute(sql: string, params?: unknown[]): Promise<number>;
+  execute(sql: string, params?: unknown[], options?: QueryOptions): Promise<number>;
   /**
    * Runs `work` inside one database transaction and resolves with its result:
    * committed when `work` resolves, rolled back when it throws. The database

@@ -141,8 +141,10 @@ export function applyAutoAliases(
   }
   if (referenced.length === 0) return text
 
+  // INTO is deliberately absent: `INSERT INTO t alias (...)` is a syntax
+  // error - an auto-alias may only follow FROM/JOIN/UPDATE tables.
   const occurrencePattern =
-    /\b(?:from|join|update|into)\s+((?:\[?[\w$]+\]?\s*\.\s*)?(\[?"?[A-Za-z_][\w$]*"?\]?))(\s+(?:as\s+)?([A-Za-z_][\w$]*))?/gi
+    /\b(?:from|join|update)\s+((?:\[?[\w$]+\]?\s*\.\s*)?(\[?"?[A-Za-z_][\w$]*"?\]?))(\s+(?:as\s+)?([A-Za-z_][\w$]*))?/gi
   const insertions: { pos: number; text: string }[] = []
   const usedPrefixes = new Set<string>()
 
@@ -154,7 +156,10 @@ export function applyAutoAliases(
     if (hasAlias) continue
 
     const clean = tableRef.replace(/[[\]"]/g, '')
-    const candidates = new Set<string>([clean.toLowerCase()])
+    const candidates = new Set<string>([
+      clean.toLowerCase(),
+      aliasForTable(clean).toLowerCase(),
+    ])
     for (const part of clean.split('$')) {
       if (part !== '') candidates.add(part.toLowerCase())
     }
@@ -164,6 +169,7 @@ export function applyAutoAliases(
       if (shortName !== undefined && shortName !== '') {
         candidates.add(shortName.toLowerCase())
       }
+      candidates.add(aliasForTable(resolved.tableName).toLowerCase())
       for (const part of resolved.tableName.split('$')) {
         if (part !== '') candidates.add(part.toLowerCase())
       }
@@ -194,34 +200,62 @@ export function applyAutoAliases(
 }
 
 /**
+ * Short module-level aliases: the Mendix table prefix before `$` (the module
+ * name) is verbose for long modules, so known ones map to a short alias
+ * (`administration$channel` -> `am`). Add entries here for other modules.
+ */
+const MODULE_ALIASES: Readonly<Record<string, string>> = {
+  administration: 'am',
+}
+
+/**
  * The alias a table gets when it is accepted after FROM/JOIN: the part of
- * the Mendix table name before `$` (`cc$customer` -> `cc`), so following
- * qualifiers like `cc.active` resolve instead of erroring.
+ * the Mendix table name before `$` (`cc$customer` -> `cc`), shortened by
+ * {@link MODULE_ALIASES} when the module has one (`administration$channel`
+ * -> `am`), so qualifiers like `cc.active` / `am.active` resolve.
  */
 export function aliasForTable(tableName: string): string {
   const clean = tableName.replace(/[[\]"]/g, '')
   const prefix = clean.split('$')[0] ?? ''
-  return prefix === '' ? clean : prefix
+  if (prefix === '') return clean
+  return MODULE_ALIASES[prefix.toLowerCase()] ?? prefix
 }
 
-/** Completion apply that inserts the table label plus its auto alias. */
+/**
+ * Completion apply that inserts the table label, plus its auto alias where
+ * the context allows one. After INTO/TABLE no alias may follow the table
+ * (`INSERT INTO t alias (...)` is a syntax error), so only the label goes in.
+ */
 function tableWithAliasApply(
   label: string,
   view: EditorView,
   from: number,
   to: number,
+  appendAlias: boolean,
 ): void {
   const alias = aliasForTable(label)
   const after = view.state.doc.sliceString(to, Math.min(to + 32, view.state.doc.length))
-  const alreadyAliased =
-    alias !== label &&
-    new RegExp(`^\\s+${alias.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w$])`, 'i').test(after)
-  const insert = alias === label || alreadyAliased ? label : `${label} ${alias}`
+  // Any word after the table that is not a clause keyword is already an
+  // alias (whatever spelling it has), so never stack a second one.
+  const nextWord = /^\s+([A-Za-z_][\w$]*)/.exec(after)?.[1]?.toLowerCase()
+  const alreadyAliased = nextWord !== undefined && !ALIAS_STOP_WORDS.has(nextWord)
+  const insert =
+    !appendAlias || alias === label || alreadyAliased ? label : `${label} ${alias}`
   view.dispatch({
     changes: { from, to, insert },
     selection: { anchor: from + insert.length },
     scrollIntoView: true,
   })
+}
+
+/**
+ * Whether a table accepted right after the text before `head` may carry an
+ * alias: only after FROM/JOIN/UPDATE. After INTO/TABLE an alias is invalid
+ * SQL (notably `INSERT INTO t alias (...)`).
+ */
+function aliasAllowedBefore(head: string): boolean {
+  const lastWord = /([A-Za-z]+)$/.exec(head.trimEnd())?.[1]?.toUpperCase() ?? ''
+  return ['FROM', 'JOIN', 'UPDATE'].includes(lastWord)
 }
 
 function tableCompletions(
@@ -260,10 +294,10 @@ function tableCompletions(
             : 10,
       }
       if (appendAlias) {
-        // Tab/Enter accepting a FROM/JOIN table also appends its alias
+        // Tab/Enter accepting a FROM/JOIN/UPDATE table also appends its alias
         // (`cc$customer` -> `cc$customer cc`) so qualifiers resolve.
         option.apply = (view, _completion, from, to) =>
-          tableWithAliasApply(entity.tableName, view, from, to)
+          tableWithAliasApply(entity.tableName, view, from, to, true)
       }
       return option
     })
@@ -314,7 +348,11 @@ export function computeSqlSuggestions(args: {
     const fragment = dotMatch[2]!
     const prefixLower = prefix.toLowerCase()
     if (prefixLower === 'dbo' || prefixLower === 'public') {
-      const options = tableCompletions(entities, fragment, true)
+      // e.g. `FROM dbo.cc` gets the alias; `INSERT INTO dbo.cc` must not.
+      const appendAlias = aliasAllowedBefore(
+        before.slice(0, pos - fragment.length - prefix.length - 1),
+      )
+      const options = tableCompletions(entities, fragment, appendAlias)
       return options.length > 0 ? { from: pos - fragment.length, options } : null
     }
     const resolved = resolveEntityForName(entities, prefix, aliases)
@@ -333,10 +371,11 @@ export function computeSqlSuggestions(args: {
       // returning from=pos keeps the completion filter (word characters)
       // from discarding options whose label cannot match "cc." fuzzily.
       const replaceFrom = pos - prefix.length - 1
+      const appendAlias = aliasAllowedBefore(before.slice(0, replaceFrom))
       const options = tableCompletions(entities, prefix).map((option) => ({
         ...option,
         apply: (view: EditorView, _completion: Completion, _from: number, to: number) => {
-          tableWithAliasApply(option.label, view, replaceFrom, to)
+          tableWithAliasApply(option.label, view, replaceFrom, to, appendAlias)
         },
       }))
       return options.length > 0 ? { from: pos, options } : null
@@ -355,6 +394,7 @@ export function computeSqlSuggestions(args: {
     )
     if (moduleMatches.length > 0) {
       const replaceFrom = pos - prefix.length - 1 - fragment.length
+      const appendAlias = aliasAllowedBefore(before.slice(0, replaceFrom))
       return {
         from: pos,
         options: moduleMatches.map((entity) => ({
@@ -363,7 +403,7 @@ export function computeSqlSuggestions(args: {
           type: 'type',
           boost: 5,
           apply: (view: EditorView, _completion: Completion, _from: number, to: number) => {
-            tableWithAliasApply(entity.tableName, view, replaceFrom, to)
+            tableWithAliasApply(entity.tableName, view, replaceFrom, to, appendAlias)
           },
         })),
       }
@@ -386,7 +426,9 @@ export function computeSqlSuggestions(args: {
   const tableContext = ['FROM', 'JOIN', 'INTO', 'UPDATE', 'TABLE'].includes(lastWord)
 
   if (tableContext) {
-    const options = tableCompletions(entities, fragment, true)
+    // INTO/TABLE still suggest tables, but accepting one must not append an
+    // alias there - `INSERT INTO t alias (...)` does not parse.
+    const options = tableCompletions(entities, fragment, ['FROM', 'JOIN', 'UPDATE'].includes(lastWord))
     return options.length > 0 ? { from, options } : null
   }
 

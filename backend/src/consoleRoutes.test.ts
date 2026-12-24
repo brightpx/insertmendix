@@ -235,6 +235,50 @@ describe('console API', () => {
     expect(write.body).not.toHaveProperty('error');
   });
 
+  it('returns PostgreSQL notices from DO blocks and SELECTs, formatted like psql', async () => {
+    const notices = [
+      { severity: 'NOTICE', message: 'short_id 776 -> table "administration$channel"' },
+      { severity: 'WARNING', message: 'careful', detail: 'some detail', hint: 'try this' },
+    ];
+    const db = fakeMendixDb(
+      new Map<SqlPattern, unknown[]>([
+        [/FROM mendixsystem\$entity\b/, []],
+        [/^DO \$\$/, []],
+        [/^SELECT 1\b/, [{ one: '1' }]],
+      ]),
+      'postgres',
+      { database: 'mendix', notices },
+    );
+    const app = createApp({ connect: async () => db });
+    const connected = await request(app)
+      .post('/api/connect')
+      .set(header)
+      .send({ ...connection, dialect: 'postgres', port: 5432 });
+    expect(connected.status).toBe(200);
+
+    const expected = [
+      'NOTICE:  short_id 776 -> table "administration$channel"',
+      'WARNING:  careful\nDETAIL:  some detail\nHINT:  try this',
+    ];
+    const write = await request(app)
+      .post('/api/console/query')
+      .set(header)
+      .send({ sql: "DO $$ BEGIN RAISE NOTICE 'hi'; END $$;" });
+    expect(write.status).toBe(200);
+    expect(write.body).toEqual(
+      expect.objectContaining({ kind: 'write', affected: 0, notices: expected }),
+    );
+
+    const select = await request(app)
+      .post('/api/console/query')
+      .set(header)
+      .send({ sql: 'SELECT 1' });
+    expect(select.status).toBe(200);
+    expect(select.body).toEqual(
+      expect.objectContaining({ kind: 'select', rowCount: 1, notices: expected }),
+    );
+  });
+
   it('reports the true total beyond one page and serves later pages by offset', async () => {
     const firstPage = Array.from({ length: 1000 }, (_, i) => ({ id: String(i + 1) }));
     const db = fakeMendixDb(
