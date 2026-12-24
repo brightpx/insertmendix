@@ -71,7 +71,7 @@ describe('SqlConsole', () => {
     vi.unstubAllGlobals()
   })
 
-  it('runs a SELECT query and renders the result grid with CSV download', async () => {
+  it('hands a SELECT result to the Data Browser grid instead of rendering it here', async () => {
     const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) =>
       jsonResponse({
         kind: 'select',
@@ -87,21 +87,35 @@ describe('SqlConsole', () => {
     )
     vi.stubGlobal('fetch', fetchMock)
 
+    const onResult = vi.fn()
     render(
       <SqlConsole
         databaseName="mendix"
         entities={entities}
         dialect="sqlserver"
         initialSql="SELECT id, name FROM [customer]"
+        onResult={onResult}
       />,
     )
     expect(screen.getByLabelText('SQL query')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Run query' }))
 
-    expect(await screen.findByText('2 rows in 5 ms')).toBeInTheDocument()
-    expect(screen.getByText('Ada')).toBeInTheDocument()
-    expect(screen.getByText('NULL')).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: 'Download CSV' })).toBeInTheDocument()
+    expect(await screen.findByText(/2 rows in 5 ms/)).toBeInTheDocument()
+    expect(screen.getByText(/shown in the Data Browser grid below/)).toBeInTheDocument()
+    // The console itself renders no result table anymore.
+    expect(screen.queryByText('Ada')).not.toBeInTheDocument()
+    expect(document.querySelector('.console-result')).toBeNull()
+    expect(onResult).toHaveBeenCalledWith(
+      expect.objectContaining({
+        kind: 'select',
+        columns: ['id', 'name'],
+        rows: [
+          ['1', 'Ada'],
+          ['2', null],
+        ],
+        rowCount: 2,
+      }),
+    )
 
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit]
     expect(url).toBe('/api/console/query')

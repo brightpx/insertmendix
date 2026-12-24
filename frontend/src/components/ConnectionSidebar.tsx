@@ -96,9 +96,13 @@ export function ConnectionSidebar({
                   <Icon name="pencil" />
                   Edit
                 </button>
-                <button type="button" onClick={() => onConnectNow(entry)}>
+                <button
+                  type="button"
+                  aria-label="Connect now"
+                  onClick={() => onConnectNow(entry)}
+                >
                   <Icon name="plug" />
-                  Connect now
+                  Connect
                 </button>
                 <button type="button" onClick={() => onRemove(entry.name)}>
                   <Icon name="trash" />

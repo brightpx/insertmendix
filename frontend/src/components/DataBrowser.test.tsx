@@ -215,4 +215,56 @@ describe('DataBrowser', () => {
       .filter((body) => body.pageSize === 200)
     expect(exportPages.map((body) => body.page)).toEqual([1, 2])
   })
+
+  it('shows a console SELECT result in the browse grid until Back to browse', async () => {
+    const fetchMock = vi.fn(async (url: string, _init?: RequestInit) => {
+      if (String(url) === '/api/console/rows') {
+        return jsonResponse({
+          entity: 'MyModule.Customer',
+          table: 'customer',
+          columns,
+          primaryKeys: ['id'],
+          page: 1,
+          pageSize: 25,
+          total: 1,
+          rows: [{ id: '1', name: 'BrowseName' }],
+        })
+      }
+      return jsonResponse({ error: `unexpected ${String(url)}` }, 500)
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    const onClearQueryResult = vi.fn()
+
+    render(
+      <DataBrowser
+        entity="MyModule.Customer"
+        entities={entities}
+        onSelectEntity={vi.fn()}
+        databaseName="mendix"
+        queryResult={{
+          kind: 'select',
+          columns: ['id', 'name'],
+          rows: [
+            ['7', 'QueryName'],
+            ['8', null],
+          ],
+          rowCount: 2,
+          truncated: false,
+          durationMs: 9,
+        }}
+        onClearQueryResult={onClearQueryResult}
+      />,
+    )
+
+    expect(await screen.findByText('QueryName')).toBeInTheDocument()
+    expect(screen.getByText('NULL')).toBeInTheDocument()
+    expect(screen.queryByText('BrowseName')).not.toBeInTheDocument()
+    expect(screen.getByText(/Query result · 2 rows · 9 ms/)).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Download CSV' })).toBeInTheDocument()
+    // Browse-only actions are unavailable while a query result is shown.
+    expect(screen.getByRole('button', { name: 'Add row' })).toBeDisabled()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Back to browse' }))
+    expect(onClearQueryResult).toHaveBeenCalledTimes(1)
+  })
 })

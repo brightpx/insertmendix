@@ -26,7 +26,6 @@ import {
   resolveEntityForName,
   WORD_BEFORE_DOT,
 } from '../sqlSuggestions'
-import { ResultGrid } from './ResultGrid'
 import { BusyButton } from './BusyButton'
 import { Icon } from './Icon'
 
@@ -39,15 +38,12 @@ export interface SqlConsoleProps {
   dialect?: Dialect
   /** Initial editor content (tests). */
   initialSql?: string
+  /** Called with a successful SELECT result, shown in the Data Browser grid. */
+  onResult?: (result: ConsoleQueryResult) => void
 }
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
-}
-
-function csvCell(value: string | null): string {
-  if (value === null) return ''
-  return /[",\r\n]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value
 }
 
 /** Token colours tuned to the midnight palette (sky keywords, soft greens). */
@@ -123,6 +119,7 @@ export function SqlConsole({
   entities = [],
   dialect,
   initialSql = '',
+  onResult,
 }: SqlConsoleProps) {
   const queryFieldId = useId()
   const confirmFieldId = useId()
@@ -261,21 +258,14 @@ export function SqlConsole({
     setError('')
     setResult(null)
     try {
-      setResult(await runConsoleQuery(query, confirmName.trim()))
+      const next = await runConsoleQuery(query, confirmName.trim())
+      setResult(next)
+      if (next.kind === 'select') onResult?.(next)
     } catch (queryError) {
       setError(errorMessage(queryError))
     } finally {
       setRunning(false)
     }
-  }
-
-  function resultDownloadHref(): string {
-    if (result === null || result.kind !== 'select' || result.columns === undefined) return ''
-    const lines = [
-      result.columns.map(csvCell).join(','),
-      ...(result.rows ?? []).map((row) => row.map(csvCell).join(',')),
-    ]
-    return `data:text/csv;charset=utf-8,${encodeURIComponent(lines.join('\r\n'))}`
   }
 
   if (databaseName === '') {
@@ -287,7 +277,6 @@ export function SqlConsole({
     )
   }
 
-  const downloadHref = resultDownloadHref()
 
   return (
     <section className="panel sql-console">
@@ -339,25 +328,12 @@ export function SqlConsole({
       )}
 
       {result !== null && result.kind === 'select' && (
-        <>
-          <p className="result-message">
-            {result.rowCount ?? 0} {(result.rowCount ?? 0) === 1 ? 'row' : 'rows'} in{' '}
-            {result.durationMs} ms
-            {result.truncated === true && ' (showing the first 1,000 rows)'}
-          </p>
-          {(result.columns?.length ?? 0) > 0 && (
-            <ResultGrid
-              className="console-result"
-              columns={result.columns!.map((name) => ({ name }))}
-              rows={result.rows ?? []}
-            />
-          )}
-          <div className="console-download">
-            <a className="download-link" href={downloadHref} download="query-result.csv">
-              Download CSV
-            </a>
-          </div>
-        </>
+        <p className="result-message">
+          {result.rowCount ?? 0} {(result.rowCount ?? 0) === 1 ? 'row' : 'rows'} in{' '}
+          {result.durationMs} ms
+          {result.truncated === true && ' (showing the first 1,000 rows)'} — shown in the Data
+          Browser grid below.
+        </p>
       )}
     </section>
   )

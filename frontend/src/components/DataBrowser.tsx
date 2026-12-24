@@ -4,9 +4,11 @@ import {
   deleteConsoleRow,
   getConsoleRows,
   insertConsoleRow,
+  type ConsoleQueryResult,
   type ConsoleRowsPage,
   type EntitySummary,
 } from '../api/client'
+import { paginate } from '../pagination'
 import { BusyButton } from './BusyButton'
 import { Icon } from './Icon'
 import { ResultGrid } from './ResultGrid'
@@ -20,6 +22,15 @@ export interface DataBrowserProps {
   onSelectEntity: (entityName: string) => void
   /** The connected database's name; empty until connected. */
   databaseName: string
+  /** A SELECT result from the SQL Console, shown in this grid instead of the browse rows. */
+  queryResult?: ConsoleQueryResult | null
+  /** Returns the grid to browsing the selected table. */
+  onClearQueryResult?: () => void
+}
+
+function csvCell(value: string | null): string {
+  if (value === null) return ''
+  return /[",\r\n]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value
 }
 
 const PAGE_SIZE = 25
@@ -50,12 +61,25 @@ interface StagedRow {
  * it, stage as many cell edits as needed, then **Commit changes** applies all
  * of them in one backend transaction (or Discard changes reverts them).
  */
-export function DataBrowser({ entity, entities, onSelectEntity, databaseName }: DataBrowserProps) {
+export function DataBrowser({
+  entity,
+  entities,
+  onSelectEntity,
+  databaseName,
+  queryResult = null,
+  onClearQueryResult,
+}: DataBrowserProps) {
   const tableSelectId = useId()
   const filterFieldId = useId()
 
   const [data, setData] = useState<ConsoleRowsPage | null>(null)
   const [page, setPage] = useState(1)
+  const [queryPage, setQueryPage] = useState(1)
+
+  // A new console result starts on its first page.
+  useEffect(() => {
+    setQueryPage(1)
+  }, [queryResult])
   const [sort, setSort] = useState('')
   const [dir, setDir] = useState<'asc' | 'desc'>('asc')
   const [searchInput, setSearchInput] = useState('')
@@ -356,12 +380,35 @@ export function DataBrowser({ entity, entities, onSelectEntity, databaseName }: 
   const editable = data !== null && data.primaryKeys.length > 0
   const pageStart = data === null ? 0 : (data.page - 1) * data.pageSize
 
+  // A SELECT result from the SQL Console replaces the browse grid below.
+  const queryMode = queryResult?.kind === 'select'
+  const queryRows = queryMode ? (queryResult.rows ?? []) : []
+  const queryInfo = queryMode ? paginate(queryRows, queryPage, PAGE_SIZE) : null
+  const queryCsvHref =
+    queryMode && queryResult.columns !== undefined
+      ? `data:text/csv;charset=utf-8,${encodeURIComponent(
+          `\uFEFF${[
+            queryResult.columns.map(csvCell).join(','),
+            ...queryRows.map((row) => row.map(csvCell).join(',')),
+          ].join('\r\n')}`,
+        )}`
+      : ''
+
   return (
     <section className="panel data-browser">
       <h2>Data Browser</h2>
       <p className="insert-hint">
-        Click a cell to edit it, then press <strong>Commit changes</strong> to save all edits in
-        one transaction.
+        {queryMode ? (
+          <>
+            SQL query result below (read-only). Press <strong>Back to browse</strong> to return
+            to editing the selected table.
+          </>
+        ) : (
+          <>
+            Click a cell to edit it, then press <strong>Commit changes</strong> to save all edits
+            in one transaction.
+          </>
+        )}
       </p>
 
       <div className="data-toolbar">
@@ -391,14 +438,14 @@ export function DataBrowser({ entity, entities, onSelectEntity, databaseName }: 
               onChange={(event) => setSearchInput(event.target.value)}
             />
           </div>
-          <button type="submit" disabled={busy}>
+          <button type="submit" disabled={busy || queryMode}>
             <Icon name="search" />
             Search
           </button>
           <button
             type="button"
             onClick={clearSearch}
-            disabled={busy || (search === '' && searchInput === '')}
+            disabled={busy || queryMode || (search === '' && searchInput === '')}
           >
             <Icon name="x" />
             Clear
@@ -414,7 +461,7 @@ export function DataBrowser({ entity, entities, onSelectEntity, databaseName }: 
               setPendingDelete(null)
               setNewRow({})
             }}
-            disabled={data === null || !editable || saving || busy}
+            disabled={data === null || !editable || saving || busy || queryMode}
           >
             <Icon name="plus" />
             Add row
@@ -422,7 +469,7 @@ export function DataBrowser({ entity, entities, onSelectEntity, databaseName }: 
           <button
             type="button"
             onClick={() => void commitChanges()}
-            disabled={stagedCount === 0 || saving || busy}
+            disabled={stagedCount === 0 || saving || busy || queryMode}
           >
             <Icon name="check" />
             Commit changes
@@ -430,19 +477,19 @@ export function DataBrowser({ entity, entities, onSelectEntity, databaseName }: 
           <button
             type="button"
             onClick={discardChanges}
-            disabled={stagedCount === 0 || saving || busy}
+            disabled={stagedCount === 0 || saving || busy || queryMode}
           >
             <Icon name="undo" />
             Discard changes
           </button>
-          <button type="button" onClick={reload} disabled={busy}>
+          <button type="button" onClick={reload} disabled={busy || queryMode}>
             <Icon name="refresh" />
             Refresh
           </button>
           <BusyButton
             type="button"
             onClick={() => void handleExport('csv')}
-            disabled={data === null || exporting !== ''}
+            disabled={data === null || exporting !== '' || queryMode}
             busy={exporting === 'csv'}
             progress={exportProgress}
             progressLabel="Export CSV progress"
@@ -453,7 +500,7 @@ export function DataBrowser({ entity, entities, onSelectEntity, databaseName }: 
           <BusyButton
             type="button"
             onClick={() => void handleExport('xlsx')}
-            disabled={data === null || exporting !== ''}
+            disabled={data === null || exporting !== '' || queryMode}
             busy={exporting === 'xlsx'}
             progress={exportProgress}
             progressLabel="Export Excel progress"
@@ -486,7 +533,38 @@ export function DataBrowser({ entity, entities, onSelectEntity, databaseName }: 
         </p>
       )}
 
-      {entity === '' ? (
+      {queryMode && queryInfo !== null ? (
+        <>
+          <div className="data-query-actions">
+            <p className="insert-hint">
+              Query result · {queryResult.rowCount ?? queryRows.length}{' '}
+              {(queryResult.rowCount ?? queryRows.length) === 1 ? 'row' : 'rows'} ·{' '}
+              {queryResult.durationMs} ms
+              {queryResult.truncated === true && ' (showing the first 1,000 rows)'}
+            </p>
+            <button type="button" onClick={() => onClearQueryResult?.()}>
+              <Icon name="undo" />
+              Back to browse
+            </button>
+            <a className="download-link" href={queryCsvHref} download="query-result.csv">
+              Download CSV
+            </a>
+          </div>
+          <ResultGrid
+            className="console-result"
+            columns={(queryResult.columns ?? []).map((name) => ({ name }))}
+            rows={queryInfo.items}
+          />
+          <Pager
+            page={queryInfo.page}
+            pageSize={PAGE_SIZE}
+            total={queryInfo.total}
+            onPageChange={setQueryPage}
+            itemLabel="Rows"
+            label="Query result pages"
+          />
+        </>
+      ) : entity === '' ? (
         <p className="insert-hint">Select a table to browse its data.</p>
       ) : data === null ? null : (
         <>

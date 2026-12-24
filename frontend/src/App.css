@@ -59,6 +59,7 @@
 
 button {
   font: inherit;
+  min-width: 0;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -274,14 +275,16 @@ input::placeholder {
 
 .saved-connection-actions {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.3fr) minmax(0, 0.9fr);
   gap: 6px;
 }
 
 .saved-connection-actions button {
   font-size: 12px;
   line-height: 1.3;
-  padding: 5px 4px;
+  padding: 5px 6px;
+  min-width: 0;
+  overflow: hidden;
   white-space: nowrap;
 }
 
@@ -911,3 +914,19 @@ input::placeholder {
   max-height: 260px;
 }
 
+
+.data-query-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+
+.data-query-actions .insert-hint {
+  margin: 0;
+}
+
+.data-query-actions .download-link {
+  margin: 0;
+}

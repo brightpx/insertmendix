@@ -9,6 +9,7 @@ import {
   saveSavedConnections,
   type AssociationMeta,
   type ConnectionRequest,
+  type ConsoleQueryResult,
   type Dialect,
   type EntitySummary,
 } from '../api/client'
@@ -104,6 +105,8 @@ export function HomePage() {
   const [workspace, setWorkspace] = useState<Workspace>('insert')
   const [databaseName, setDatabaseName] = useState('')
   const [dialect, setDialect] = useState<Dialect | undefined>(undefined)
+  // A SELECT result from the SQL Console, displayed in the Data Browser grid.
+  const [queryResult, setQueryResult] = useState<ConsoleQueryResult | null>(null)
   const [selectedEntity, setSelectedEntity] = useState('')
   const [attributes, setAttributes] = useState<AttributeMeta[]>([])
   const [associations, setAssociations] = useState<AssociationMeta[]>([])
@@ -206,6 +209,7 @@ export function HomePage() {
   /** Drops the connected UI when the backend no longer holds this session. */
   function handleDisconnected() {
     setDatabaseName('')
+    setQueryResult(null)
     setDialect(undefined)
     setActiveConnectionName('')
     setEntities([])
@@ -221,6 +225,7 @@ export function HomePage() {
     // A new connection means a new session: drop everything from the old one,
     // and hide the form behind the compact connected state.
     setDatabaseName(connection.database)
+    setQueryResult(null)
     setDialect(connection.dialect)
     setActiveConnectionName(name ?? '')
     if (name !== undefined && name !== '') writeLastConnection(name)
@@ -317,6 +322,8 @@ export function HomePage() {
   }, [connectionsLoaded, savedConnections, restoreTarget])
 
   function handleEntitySelected(entityName: string) {
+    // Picking a table to browse leaves any console query result behind.
+    setQueryResult(null)
     setSelectedEntity(entityName)
     // Rows belong to one entity's attribute shape; never carry them across.
     setAttributes([])
@@ -469,13 +476,20 @@ export function HomePage() {
 
           {workspace === 'data' && (
             <>
-              <SqlConsole databaseName={databaseName} entities={entities} dialect={dialect} />
+              <SqlConsole
+                databaseName={databaseName}
+                entities={entities}
+                dialect={dialect}
+                onResult={setQueryResult}
+              />
               <DataBrowser
                 key={selectedEntity}
                 entity={selectedEntity}
                 entities={entities}
                 onSelectEntity={handleEntitySelected}
                 databaseName={databaseName}
+                queryResult={queryResult}
+                onClearQueryResult={() => setQueryResult(null)}
               />
             </>
           )}
