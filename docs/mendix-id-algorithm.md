@@ -99,3 +99,6 @@ AutoNumber attribute คนละกลไกใน `mendixsystem$sequence`:
 - เขียนกลับด้วยค่าล่าสุดที่แจกไป ไม่ใช่ advance เกินแบบ `object_sequence`
 
 ดูรายละเอียดเพิ่มเติมที่หัวข้อ "`object_sequence` is next-free; AutoNumber `current_value` is last-used" ใน `FINDINGS.md`
+
+สคริปต์พร้อมใช้ (หา short_id → entity/table, insert auto id PostgreSQL/SQL Server):
+[`mendix-id-scripts.md`](./mendix-id-scripts.md)
