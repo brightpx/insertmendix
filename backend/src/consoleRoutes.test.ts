@@ -1,6 +1,7 @@
 import request from 'supertest';
 import { describe, expect, it } from 'vitest';
 import { createApp } from './app';
+import { capSelectRows } from './api/consoleRoutes';
 import { fakeMendixDb, type FakeMendixDb, type SqlPattern } from './db/fakeMendixDb';
 
 const header = { 'x-session-id': 'session-1' };
@@ -34,7 +35,7 @@ function consoleFake(): FakeMendixDb {
           { id: '2', name: null, active: '0' },
         ],
       ],
-      [/^SELECT id, name FROM/, [{ id: '1', name: 'Ada' }]],
+      [/^SELECT (TOP \(1000\) )?id, name FROM/, [{ id: '1', name: 'Ada' }]],
       [/^UPDATE \[customer\]/, [{}]],
       [/^INSERT INTO \[customer\]/, [{}]],
       [/^DELETE FROM \[customer\]/, [{}]],
@@ -51,6 +52,27 @@ async function connectedApp() {
   expect(res.status).toBe(200);
   return { app, db };
 }
+
+describe('capSelectRows', () => {
+  it('injects TOP (1000) on SQL Server when no TOP is present', () => {
+    expect(capSelectRows('SELECT * FROM cc$customer', 'sqlserver')).toBe(
+      'SELECT TOP (1000) * FROM cc$customer',
+    );
+    expect(capSelectRows('select distinct name from t order by name', 'sqlserver')).toBe(
+      'select distinct TOP (1000) name from t order by name',
+    );
+    expect(capSelectRows('SELECT TOP (5) * FROM t', 'sqlserver')).toBe(
+      'SELECT TOP (5) * FROM t',
+    );
+  });
+
+  it('appends LIMIT 1000 on PostgreSQL when no LIMIT is present', () => {
+    expect(capSelectRows('SELECT * FROM t;', 'postgres')).toBe('SELECT * FROM t LIMIT 1000');
+    expect(capSelectRows('SELECT * FROM t LIMIT 10', 'postgres')).toBe(
+      'SELECT * FROM t LIMIT 10',
+    );
+  });
+});
 
 describe('console API', () => {
   it('reads table metadata and a filtered page of rows', async () => {

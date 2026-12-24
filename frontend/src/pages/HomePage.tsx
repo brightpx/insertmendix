@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type CSSProperties } from 'react'
+import { Suspense, lazy, useEffect, useRef, useState, type CSSProperties } from 'react'
 import {
   connect,
   getEntities,
@@ -22,7 +22,11 @@ import { InsertPanel } from '../components/InsertPanel'
 import { PatchPanel } from '../components/PatchPanel'
 import { PatchSqlPanel } from '../components/PatchSqlPanel'
 import { RowsEditor } from '../components/RowsEditor'
-import { SqlConsole } from '../components/SqlConsole'
+// CodeMirror is the heaviest dependency: load the SQL Console lazily so the
+// initial bundle stays small and the shell paints before the editor parses.
+const SqlConsole = lazy(() =>
+  import('../components/SqlConsole').then((module) => ({ default: module.SqlConsole })),
+)
 import type { AttributeMeta, RowDraft } from '../types'
 import {
   emptyConnection,
@@ -46,6 +50,25 @@ const LEGACY_SAVED_CONNECTIONS_KEY = 'insertmendix.savedConnections.v1'
 
 /** Which saved connection was active last, so a refresh can restore it. */
 const LAST_CONNECTION_KEY = 'insertmendix.activeConnection.v1'
+
+/** Cached entity catalog so the sidebar paints instantly on reopen. */
+const ENTITIES_CACHE_KEY = 'insertmendix.entitiesCache.v1'
+
+function loadCachedEntities(): EntitySummary[] {
+  try {
+    const parsed: unknown = JSON.parse(localStorage.getItem(ENTITIES_CACHE_KEY) ?? 'null')
+    if (!Array.isArray(parsed)) return []
+    return parsed.filter(
+      (entry): entry is EntitySummary =>
+        typeof entry === 'object' &&
+        entry !== null &&
+        typeof (entry as EntitySummary).entityName === 'string' &&
+        typeof (entry as EntitySummary).tableName === 'string',
+    )
+  } catch {
+    return []
+  }
+}
 
 /** Header font-size control: default 13px (smaller than before), 11–18px range. */
 const FONT_SIZE_KEY = 'insertmendix.fontSize.v1'
@@ -170,7 +193,18 @@ export function HomePage() {
   const [detailError, setDetailError] = useState('')
   // The connected database's entities, listed in the sidebar's searchable
   // table list; one is selected at a time to drive the rows editor.
-  const [entities, setEntities] = useState<EntitySummary[]>([])
+  const [entities, setEntities] = useState<EntitySummary[]>(loadCachedEntities)
+
+  // Keep the cached catalog fresh for the next open (revalidation on connect
+  // replaces it with the database's current list anyway).
+  useEffect(() => {
+    if (entities.length === 0) return
+    try {
+      localStorage.setItem(ENTITIES_CACHE_KEY, JSON.stringify(entities))
+    } catch {
+      // Quota/full storage: the next connect refetches regardless.
+    }
+  }, [entities])
   // Saved connections live in the backend's JSON file (data/connections.json),
   // so they survive reloads and port/origin changes. The page loads the file
   // once (merging any old localStorage list into it), then writes the whole
@@ -308,6 +342,7 @@ export function HomePage() {
     if (databaseName === '') return
     let cancelled = false
     const checkSession = () => {
+      if (document.hidden) return
       getSessionStatus()
         .then((status) => {
           if (!cancelled && !status.connected) handleDisconnected()
@@ -318,11 +353,16 @@ export function HomePage() {
     }
     void checkSession()
     const timer = window.setInterval(checkSession, 3000)
+    const onVisibilityChange = () => {
+      if (!document.hidden) checkSession()
+    }
     window.addEventListener('focus', checkSession)
+    document.addEventListener('visibilitychange', onVisibilityChange)
     return () => {
       cancelled = true
       window.clearInterval(timer)
       window.removeEventListener('focus', checkSession)
+      document.removeEventListener('visibilitychange', onVisibilityChange)
     }
     // handleDisconnected only touches stable state setters.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -740,14 +780,23 @@ export function HomePage() {
 
           {workspace === 'data' && (
             <>
-              <SqlConsole
-                databaseName={databaseName}
-                entities={entities}
-                dialect={dialect}
-                theme={theme}
-                externalQuery={consoleQueryRequest}
-                onResult={handleQueryResult}
-              />
+              <Suspense
+                fallback={
+                  <section className="panel sql-console">
+                    <h2>SQL Console</h2>
+                    <p className="insert-hint">Loading SQL Console…</p>
+                  </section>
+                }
+              >
+                <SqlConsole
+                  databaseName={databaseName}
+                  entities={entities}
+                  dialect={dialect}
+                  theme={theme}
+                  externalQuery={consoleQueryRequest}
+                  onResult={handleQueryResult}
+                />
+              </Suspense>
               <DataBrowser
                 databaseName={databaseName}
                 queryResult={queryResult}

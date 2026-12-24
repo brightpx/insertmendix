@@ -361,6 +361,33 @@ function readCount(value: unknown, fallback: number, minimum: number, maximum: n
 }
 
 /**
+ * Caps a SELECT at `limit` rows in the database itself (instead of fetching
+ * every row and slicing in Node). Queries that already carry TOP/LIMIT are
+ * left untouched; ORDER BY is preserved by injecting TOP right after
+ * SELECT [DISTINCT] on SQL Server / appending LIMIT on PostgreSQL.
+ */
+export function capSelectRows(
+  sql: string,
+  dialect: 'postgres' | 'sqlserver',
+  limit = 1000,
+): string {
+  const trimmed = sql.trim();
+  if (dialect === 'sqlserver') {
+    if (/\bTOP\s*\(?\s*\d/i.test(trimmed)) return sql;
+    const match = /^((?:\s|--[^\n]*\n|\/\*[\s\S]*?\*\/)*SELECT\s+(?:DISTINCT\s+)?)/i.exec(
+      trimmed,
+    );
+    if (match === null) return sql;
+    const head = match[1]!;
+    return trimmed.slice(0, head.length) + `TOP (${limit}) ` + trimmed.slice(head.length);
+  }
+  if (/\bLIMIT\s+\d/i.test(trimmed) || /\bFETCH\s+(FIRST|NEXT)\b/i.test(trimmed)) {
+    return sql;
+  }
+  return `${trimmed.replace(/;\s*$/, '')} LIMIT ${limit}`;
+}
+
+/**
  * Data Browser + SQL Console endpoints on the existing session connection.
  *
  * Every table/column name used in generated SQL comes from the database's
@@ -573,8 +600,9 @@ export function createConsoleRouter({ sessions }: ConsoleRouterOptions): Router 
 
       const startedAt = Date.now();
       if (readOnly) {
-        const rawRows = await db.query<Record<string, unknown>>(sql);
         const limit = 1000;
+        const cappedSql = capSelectRows(sql, db.dialect, limit);
+        const rawRows = await db.query<Record<string, unknown>>(cappedSql);
         const rows = rawRows.slice(0, limit);
         const columns = rows.length > 0 ? Object.keys(rows[0]!) : [];
         res.json({
@@ -582,7 +610,8 @@ export function createConsoleRouter({ sessions }: ConsoleRouterOptions): Router 
           columns,
           rows: rows.map((row) => columns.map((column) => cellText(row[column]))),
           rowCount: rawRows.length,
-          truncated: rawRows.length > limit,
+          truncated:
+            cappedSql !== sql ? rawRows.length >= limit : rawRows.length > limit,
           durationMs: Date.now() - startedAt,
         });
         return;

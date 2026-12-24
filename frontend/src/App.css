@@ -749,25 +749,6 @@ input::placeholder {
   margin-bottom: 14px;
 }
 
-.data-table-picker {
-  margin-bottom: 0;
-  min-width: 240px;
-  max-width: 360px;
-}
-
-.data-search {
-  display: flex;
-  align-items: flex-end;
-  gap: 8px;
-  flex: 1;
-  min-width: 280px;
-}
-
-.data-search .form-field {
-  margin-bottom: 0;
-  flex: 1;
-}
-
 .data-actions {
   display: flex;
   gap: 8px;
@@ -842,30 +823,6 @@ input::placeholder {
 
 .console-query-field {
   max-width: none;
-}
-
-.sql-editor {
-  width: 100%;
-  box-sizing: border-box;
-  padding: 10px;
-  font-family: var(--mono);
-  font-size: 13px;
-  resize: vertical;
-}
-
-.console-actions {
-  display: flex;
-  align-items: flex-end;
-  gap: 16px;
-  flex-wrap: wrap;
-  margin-bottom: 16px;
-}
-
-.console-confirm-field {
-  margin-bottom: 0;
-  flex: 1;
-  min-width: 240px;
-  max-width: 420px;
 }
 
 .console-result td {
@@ -1002,11 +959,6 @@ input::placeholder {
 
 .infinite-sentinel {
   height: 1px;
-}
-
-.infinite-status {
-  color: #64748f;
-  text-align: center;
 }
 
 /* Data Browser: leading row numbers + fixed footer kept visible on scroll. */
@@ -1770,21 +1722,6 @@ textarea:focus {
 }
 
 /* Toolbar: never crush buttons; wrap whole groups to the next line instead. */
-.data-search {
-  flex: 1 1 320px;
-  min-width: min(320px, 100%);
-}
-
-.data-search .form-field {
-  flex: 1 1 170px;
-  min-width: 0;
-}
-
-.data-search input {
-  width: 100%;
-  box-sizing: border-box;
-}
-
 .data-toolbar button {
   flex: none;
   white-space: nowrap;
@@ -1822,12 +1759,6 @@ textarea:focus {
 
 .data-actions .busy-button {
   align-self: center;
-}
-
-.data-search input,
-.data-table-picker select {
-  height: 34px;
-  box-sizing: border-box;
 }
 
 .data-page-size {
@@ -2384,4 +2315,24 @@ textarea:focus {
   outline: 2px solid var(--accent-2);
   outline-offset: -2px;
   border-radius: 6px;
+}
+
+/* Lean rendering: no backdrop blur, no infinite chip pulse, row entrance
+   animation only for the first batch of rows. */
+.app-topbar,
+.data-footer,
+.ref-overlay {
+  backdrop-filter: none;
+}
+
+.current-db-chip.is-connected {
+  animation: none;
+}
+
+.data-table tbody tr {
+  animation: none;
+}
+
+.data-table tbody tr:nth-child(-n+10) {
+  animation: lm-row-in 0.35s ease both;
 }
