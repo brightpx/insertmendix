@@ -752,12 +752,13 @@ export function DataBrowser({
               onChange={(event) => setSearchInput(event.target.value)}
             />
           </div>
-          <button type="submit" disabled={busy || queryMode}>
+          <button type="submit" className="btn-ghost" disabled={busy || queryMode}>
             <Icon name="search" />
             Search
           </button>
           <button
             type="button"
+            className="btn-ghost"
             onClick={clearSearch}
             disabled={busy || queryMode || (search === '' && searchInput === '')}
           >
@@ -783,6 +784,7 @@ export function DataBrowser({
             <>
               <button
                 type="button"
+                className="btn-danger"
                 onClick={() => void handleConfirmDeleteSelected()}
                 disabled={saving}
               >
@@ -791,6 +793,7 @@ export function DataBrowser({
               </button>
               <button
                 type="button"
+                className="btn-ghost"
                 onClick={() => setPendingDelete(null)}
                 disabled={saving}
               >
@@ -801,6 +804,7 @@ export function DataBrowser({
           ) : (
             <button
               type="button"
+              className="btn-danger"
               onClick={() => {
                 if (selectedRowKey !== null) setPendingDelete(selectedRowKey)
               }}
@@ -817,6 +821,7 @@ export function DataBrowser({
           )}
           <button
             type="button"
+            className="btn-ghost"
             onClick={() => {
               setAdding(true)
               setActiveCell(null)
@@ -830,6 +835,7 @@ export function DataBrowser({
           </button>
           <button
             type="button"
+            className="btn-primary"
             onClick={() => void commitChanges()}
             disabled={stagedCount === 0 || saving || busy}
           >
@@ -838,18 +844,20 @@ export function DataBrowser({
           </button>
           <button
             type="button"
+            className="btn-ghost"
             onClick={discardChanges}
             disabled={stagedCount === 0 || saving || busy}
           >
             <Icon name="undo" />
             Discard changes
           </button>
-          <button type="button" onClick={reload} disabled={busy || queryMode}>
+          <button type="button" className="btn-ghost" onClick={reload} disabled={busy || queryMode}>
             <Icon name="refresh" />
             Refresh
           </button>
           <BusyButton
             type="button"
+            className="btn-ghost"
             onClick={() => void handleExport('csv')}
             disabled={data === null || exporting !== '' || queryMode}
             busy={exporting === 'csv'}
@@ -861,6 +869,7 @@ export function DataBrowser({
           </BusyButton>
           <BusyButton
             type="button"
+            className="btn-ghost"
             onClick={() => void handleExport('xlsx')}
             disabled={data === null || exporting !== '' || queryMode}
             busy={exporting === 'xlsx'}

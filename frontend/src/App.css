@@ -1807,3 +1807,60 @@ textarea:focus {
   background: rgba(56, 189, 248, 0.22);
   box-shadow: inset 3px 0 0 var(--accent);
 }
+
+/* Toolbar tidy-up: uniform button heights, clear button hierarchy. */
+.data-toolbar button {
+  height: 34px;
+  padding: 0 12px;
+  border-radius: 8px;
+  font-size: 12px;
+}
+
+.data-actions {
+  align-items: center;
+}
+
+.data-actions .busy-button {
+  align-self: center;
+}
+
+.data-search input,
+.data-table-picker select {
+  height: 34px;
+  box-sizing: border-box;
+}
+
+.data-page-size {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  width: auto;
+}
+
+.data-page-size label {
+  white-space: nowrap;
+}
+
+.data-page-size input {
+  width: 64px;
+  height: 34px;
+}
+
+.data-toolbar button.btn-primary {
+  background: rgba(56, 189, 248, 0.24);
+  border-color: var(--accent);
+  color: #ffffff;
+  font-weight: 600;
+}
+
+.data-toolbar button.btn-danger {
+  background: rgba(244, 63, 94, 0.1);
+  border-color: rgba(244, 63, 94, 0.45);
+  color: #fda4af;
+}
+
+.data-toolbar button.btn-ghost {
+  background: rgba(148, 163, 184, 0.08);
+  border-color: var(--border);
+  color: var(--text-h);
+}
