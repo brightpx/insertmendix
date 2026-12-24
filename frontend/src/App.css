@@ -930,3 +930,72 @@ input::placeholder {
 .data-query-actions .download-link {
   margin: 0;
 }
+
+.topbar-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.topbar-right {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.sidebar-toggle {
+  padding: 6px 8px;
+}
+
+.current-db-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 360px;
+  padding: 5px 12px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--panel-bg);
+  color: var(--text);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.current-db-chip strong {
+  color: var(--text-h);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.current-db-chip > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.current-db-chip.is-connected {
+  border-color: var(--accent-border);
+  background: var(--accent-bg);
+  color: var(--text-h);
+}
+
+.current-db-chip.is-disconnected {
+  color: #64748f;
+}
+
+.sidebar-open {
+  display: contents;
+}
+
+.sidebar-collapsed {
+  display: none;
+}
+
+@media (max-width: 860px) {
+  .topbar-right {
+    justify-content: flex-start;
+  }
+}

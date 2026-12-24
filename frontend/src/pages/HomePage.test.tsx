@@ -453,6 +453,40 @@ describe('HomePage', () => {
     expect(screen.queryByRole('heading', { name: 'SQL Console' })).not.toBeInTheDocument()
   })
 
+  it('collapses the sidebar and shows the current database in the topbar', async () => {
+    mockFetch({
+      '/api/connect': () => ({ ok: true, entities: [customer] }),
+      '/api/entities/MyModule.Customer': () => customerDetail,
+    })
+    const { container } = render(<HomePage />)
+
+    const chip = () => container.querySelector('.current-db-chip')
+    expect(chip()?.textContent).toContain('Not connected')
+    expect(screen.getByRole('button', { name: 'Collapse sidebar' })).toHaveAttribute(
+      'aria-expanded',
+      'true',
+    )
+
+    openConnectionForm()
+    fillConnectionForm()
+    fireEvent.click(screen.getByRole('button', { name: 'Connect' }))
+    await screen.findByRole('columnheader', { name: 'Name' })
+    expect(chip()?.textContent).toContain('mendix')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Collapse sidebar' }))
+    expect(screen.getByRole('button', { name: 'Expand sidebar' })).toHaveAttribute(
+      'aria-expanded',
+      'false',
+    )
+    expect(container.querySelector('.sidebar-collapsed .sidebar')).not.toBeNull()
+    // The current database stays visible in the topbar while collapsed.
+    expect(chip()?.textContent).toContain('mendix')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Expand sidebar' }))
+    expect(container.querySelector('.sidebar-open .sidebar')).not.toBeNull()
+    expect(container.querySelector('.sidebar-collapsed')).toBeNull()
+  })
+
   it('closes the connection popup with Cancel, the close button, backdrop and Escape', () => {
     mockFetch({})
     render(<HomePage />)

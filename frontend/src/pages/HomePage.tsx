@@ -104,6 +104,7 @@ type Workspace = 'insert' | 'data'
 export function HomePage() {
   const [workspace, setWorkspace] = useState<Workspace>('insert')
   const [databaseName, setDatabaseName] = useState('')
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
   const [dialect, setDialect] = useState<Dialect | undefined>(undefined)
   // A SELECT result from the SQL Console, displayed in the Data Browser grid.
   const [queryResult, setQueryResult] = useState<ConsoleQueryResult | null>(null)
@@ -375,11 +376,49 @@ export function HomePage() {
     if (name === readLastConnection()) writeLastConnection('')
   }
 
+  const activeEntry = savedConnections.find((entry) => entry.name === activeConnectionName)
+  const activeDialect = activeEntry?.value.dialect ?? dialect
+  const currentDbLabel =
+    databaseName === ''
+      ? 'Not connected'
+      : activeEntry !== undefined
+        ? `${databaseName} · ${activeDialect === 'sqlserver' ? 'SQL Server' : 'PostgreSQL'} · ${activeEntry.value.host}:${activeEntry.value.port}`
+        : databaseName
+
   return (
     <div className="app-shell">
       <header className="app-topbar">
-        <span className="app-brand">insertmendix</span>
-        <nav className="app-menu" aria-label="Main menu">
+        <div className="topbar-left">
+          <button
+            type="button"
+            className="sidebar-toggle"
+            aria-expanded={!sidebarCollapsed}
+            aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            title={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            onClick={() => setSidebarCollapsed((value) => !value)}
+          >
+            <Icon name="panel-left" />
+          </button>
+          <span className="app-brand">insertmendix</span>
+        </div>
+        <div className="topbar-right">
+          <span
+            className={
+              databaseName === '' ? 'current-db-chip is-disconnected' : 'current-db-chip is-connected'
+            }
+            title={currentDbLabel}
+            role="status"
+          >
+            <Icon name="database" />
+            <strong>{databaseName === '' ? 'Not connected' : databaseName}</strong>
+            {databaseName !== '' && activeEntry !== undefined && (
+              <span>
+                {activeDialect === 'sqlserver' ? 'SQL Server' : 'PostgreSQL'} ·{' '}
+                {activeEntry.value.host}:{activeEntry.value.port}
+              </span>
+            )}
+          </span>
+          <nav className="app-menu" aria-label="Main menu">
           <button
             type="button"
             className={workspace === 'insert' ? 'is-active' : ''}
@@ -398,20 +437,23 @@ export function HomePage() {
             <Icon name="table" />
             Data Browser
           </button>
-        </nav>
+          </nav>
+        </div>
       </header>
       <div className="home-layout">
-        <ConnectionSidebar
-          savedConnections={savedConnections}
-          activeName={activeConnectionName}
-          entities={entities}
-          selectedEntity={selectedEntity}
-          onAddConnection={handleAddConnection}
-          onEdit={handleEditSaved}
-          onConnectNow={handleConnectSaved}
-          onRemove={handleRemoveSaved}
-          onSelectEntity={handleEntitySelected}
-        />
+        <div className={sidebarCollapsed ? 'sidebar-collapsed' : 'sidebar-open'}>
+          <ConnectionSidebar
+            savedConnections={savedConnections}
+            activeName={activeConnectionName}
+            entities={entities}
+            selectedEntity={selectedEntity}
+            onAddConnection={handleAddConnection}
+            onEdit={handleEditSaved}
+            onConnectNow={handleConnectSaved}
+            onRemove={handleRemoveSaved}
+            onSelectEntity={handleEntitySelected}
+          />
+        </div>
         <main className="home-page">
           <ConnectionPanel
             onConnected={handleConnected}
