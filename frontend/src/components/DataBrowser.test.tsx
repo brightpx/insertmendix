@@ -364,6 +364,64 @@ describe('DataBrowser', () => {
     expect(screen.queryByText('r5')).not.toBeInTheDocument()
   })
 
+  it('windows the rendered rows of a large revealed result', async () => {
+    let trigger: (() => void) | undefined
+    class MockIntersectionObserver {
+      callback: IntersectionObserverCallback
+      constructor(callback: IntersectionObserverCallback) {
+        this.callback = callback
+      }
+      observe() {
+        trigger = () =>
+          this.callback(
+            [{ isIntersecting: true } as IntersectionObserverEntry],
+            this as unknown as IntersectionObserver,
+          )
+      }
+      disconnect() {}
+      unobserve() {}
+    }
+    vi.stubGlobal('IntersectionObserver', MockIntersectionObserver)
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => jsonResponse({ error: 'unexpected fetch' }, 500)),
+    )
+
+    const allRows = Array.from({ length: 200 }, (_, index) => [
+      String(index + 1),
+      `r${index}`,
+    ])
+    render(
+      <DataBrowser
+        databaseName="mendix"
+        queryResult={{
+          kind: 'select',
+          columns: ['id', 'name'],
+          rows: allRows,
+          rowCount: 200,
+          truncated: false,
+          durationMs: 9,
+        }}
+      />,
+    )
+    expect(await screen.findByText('r9')).toBeInTheDocument()
+
+    // Reveal everything (200 rows) — only a window of rows stays mounted.
+    for (let i = 0; i < 25; i += 1) trigger?.()
+    expect(await screen.findByText(/Showing 200 of 200 rows/)).toBeInTheDocument()
+    const mounted = document.querySelectorAll('.console-result tbody tr')
+    expect(mounted.length).toBeLessThan(60)
+    expect(screen.getByText('r0')).toBeInTheDocument()
+    expect(screen.queryByText('r199')).not.toBeInTheDocument()
+
+    // Scrolling moves the window to the rows around that scroll position.
+    const frame = document.querySelector('.table-scroll-framed')!
+    frame.scrollTop = 2600
+    fireEvent.scroll(frame)
+    expect(await screen.findByText('r110')).toBeInTheDocument()
+    expect(screen.queryByText('r0')).not.toBeInTheDocument()
+  })
+
   it('loads later pages from the database and shows the true total beyond the loaded rows', async () => {
     const fetchMock = vi.fn(async (url: string, _init?: RequestInit) => {
       if (String(url) === '/api/console/query') {

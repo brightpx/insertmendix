@@ -1,4 +1,11 @@
-import { useEffect, useId, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react'
+import {
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type MouseEvent as ReactMouseEvent,
+} from 'react'
 import { createPortal } from 'react-dom'
 import {
   commitConsoleChanges,
@@ -128,6 +135,15 @@ function downloadBlob(blob: Blob, filename: string): void {
 
 const DEFAULT_PAGE_SIZE = 10
 const MAX_PAGE_SIZE = 200
+
+// Framed-grid windowing: only the rows near the viewport are mounted (the
+// rest is spacer height), so a 16k-row result stays at a few hundred DOM
+// rows instead of hundreds of thousands. Row height is measured from the
+// rendered rows and refined as the user scrolls.
+const GRID_WINDOW_BUFFER = 6
+const DEFAULT_ROW_HEIGHT = 26
+const NO_COLUMNS: { name: string }[] = []
+const NO_KEYS: string[] = []
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
@@ -280,6 +296,9 @@ export function DataBrowser({
   const activeQuerySqlRef = useRef<string | undefined>(undefined)
   const [popupPos, setPopupPos] = useState<{ x: number; y: number } | null>(null)
   const [popupSize, setPopupSize] = useState<{ w: number; h: number } | null>(null)
+  const [gridScroll, setGridScroll] = useState({ top: 0, height: 0 })
+  const [gridRowHeight, setGridRowHeight] = useState(DEFAULT_ROW_HEIGHT)
+  const gridScrollRafRef = useRef(0)
 
   // A new console result starts from its first rows with no staged edits.
   useEffect(() => {
@@ -304,6 +323,15 @@ export function DataBrowser({
     loadingMoreRef.current = false
     activeQuerySqlRef.current =
       queryResult?.kind === 'select' ? queryResult.sql : undefined
+    setGridScroll({ top: 0, height: 0 })
+    const scrollFrame = tableScrollRef.current
+    if (scrollFrame !== null) {
+      if (typeof scrollFrame.scrollTo === 'function') {
+        scrollFrame.scrollTo({ top: 0 })
+      } else {
+        scrollFrame.scrollTop = 0
+      }
+    }
   }, [queryResult])
 
   // Escape closes the References popup.
@@ -734,6 +762,61 @@ export function DataBrowser({
       })
   }, [queryMode, queryResult, queryRowsLocal.length, queryVisibleCount, moreExhausted])
 
+  // Per-row records/identities are memoized: computing them per cell on
+  // every render (a Set over the table columns each time) made typing and
+  // scrolling lag badly on wide results (98 columns × hundreds of rows).
+  const memoColumns = queryMode ? (queryResult.columns ?? []) : []
+  const memoPrimaryKeys = queryTable?.primaryKeys ?? NO_KEYS
+  const queryRecords = useMemo(
+    () => queryRowsLocal.map((row) => recordFromColumns(memoColumns, row)),
+    [queryRowsLocal, memoColumns],
+  )
+  const queryIdentities = useMemo(
+    () =>
+      queryRecords.map((record) =>
+        identityForTableRow(
+          { primaryKeys: memoPrimaryKeys, columns: queryTable?.columns ?? NO_COLUMNS },
+          memoColumns,
+          record,
+        ),
+      ),
+    [queryRecords, queryTable, memoColumns, memoPrimaryKeys],
+  )
+
+  // Windowing for the framed grid: mount only the rows around the viewport
+  // and fake the rest with spacer height (measured from rendered rows).
+  const visibleQueryRows = queryRowsLocal.slice(0, queryVisibleCount)
+  const gridViewportHeight = gridScroll.height || 480
+  const gridWindowSize =
+    Math.ceil(gridViewportHeight / gridRowHeight) + GRID_WINDOW_BUFFER * 2
+  const gridMaxStart = Math.max(0, visibleQueryRows.length - gridWindowSize)
+  const gridWindowStart = Math.min(
+    Math.max(0, Math.floor(gridScroll.top / gridRowHeight) - GRID_WINDOW_BUFFER),
+    gridMaxStart,
+  )
+  const gridWindowEnd = Math.min(
+    visibleQueryRows.length,
+    gridWindowStart + gridWindowSize,
+  )
+
+  // Refine the row-height estimate from the rows actually rendered.
+  useEffect(() => {
+    const frame = tableScrollRef.current
+    if (frame === null) return
+    const rows = frame.querySelectorAll<HTMLElement>(
+      '.console-result tbody tr:not(.grid-window-spacer):not(.data-new-row)',
+    )
+    if (rows.length === 0) return
+    let total = 0
+    rows.forEach((row) => {
+      total += row.getBoundingClientRect().height
+    })
+    const average = total / rows.length
+    if (average > 10 && Math.abs(average - gridRowHeight) > 0.5) {
+      setGridRowHeight(average)
+    }
+  }, [gridWindowStart, gridWindowEnd, queryResult, gridRowHeight])
+
   if (databaseName === '') {
     return (
       <section className="panel data-browser">
@@ -742,7 +825,7 @@ export function DataBrowser({
     )
   }
 
-  const queryColumnsRaw = queryMode ? (queryResult.columns ?? []) : []
+  const queryColumnsRaw = memoColumns
   const queryMetaByName = new Map(
     (queryTable?.columns ?? []).map((column) => [column.name.toLowerCase(), column]),
   )
@@ -754,7 +837,6 @@ export function DataBrowser({
       primaryKey: meta?.primaryKey ?? false,
     }
   })
-  const queryPrimaryKeys = queryTable?.primaryKeys ?? []
   // Editable whenever the queried table is known and at least one result
   // column belongs to it (PK key when the PK is in the result, otherwise a
   // whole-row match) — no read-only mode for single-table results.
@@ -762,13 +844,6 @@ export function DataBrowser({
     queryMode &&
     queryTable !== null &&
     queryGridColumns.some((column) => queryMetaByName.has(column.name.toLowerCase()))
-  const queryIdentityFor = (record: Record<string, string | null>) =>
-    identityForTableRow(
-      { primaryKeys: queryPrimaryKeys, columns: queryTable?.columns ?? [] },
-      queryColumnsRaw,
-      record,
-    )
-  const visibleQueryRows = queryRowsLocal.slice(0, queryVisibleCount)
   // True total from the database (may exceed the rows loaded so far; the
   // rest arrive in pages as the grid scrolls).
   const totalQueryRows = queryMode
@@ -777,9 +852,9 @@ export function DataBrowser({
   const selectedQueryRecord =
     selectedRowKey === null
       ? undefined
-      : queryRowsLocal
-          .map((row) => recordFromColumns(queryColumnsRaw, row))
-          .find((record) => queryIdentityFor(record).rowKey === selectedRowKey)
+      : queryRecords.find(
+          (_record, index) => queryIdentities[index]?.rowKey === selectedRowKey,
+        )
 
   async function handleConfirmDeleteSelected() {
     if (selectedQueryRecord !== undefined) await confirmDeleteQuery(selectedQueryRecord)
@@ -798,13 +873,14 @@ export function DataBrowser({
     try {
       const XLSX = await import('xlsx')
       const columns = queryColumnsRaw
-      const rows = queryRowsLocal.map((row) => {
-        const record = recordFromColumns(columns, row)
-        const changes = staged[queryIdentityFor(record).rowKey]?.changes ?? {}
-        return columns.map((name, index) =>
+      const rows = queryRecords.map((record, rowIndex) => {
+        const identity = queryIdentities[rowIndex]
+        const changes =
+          identity === undefined ? {} : (staged[identity.rowKey]?.changes ?? {})
+        return columns.map((name) =>
           Object.prototype.hasOwnProperty.call(changes, name)
             ? (changes[name] ?? null)
-            : (row[index] ?? null),
+            : (record[name] ?? null),
         )
       })
       const worksheet = XLSX.utils.aoa_to_sheet([columns, ...rows])
@@ -1018,20 +1094,41 @@ export function DataBrowser({
             rowNumbers
             framed
             scrollRef={tableScrollRef}
-            afterTable={<div ref={sentinelRef} className="infinite-sentinel" aria-hidden="true" />}
+            onScroll={(event) => {
+              if (gridScrollRafRef.current !== 0) return
+              const { scrollTop, clientHeight } = event.currentTarget
+              gridScrollRafRef.current = requestAnimationFrame(() => {
+                gridScrollRafRef.current = 0
+                // Skip the render while still inside the mounted window —
+                // the buffer rows cover small scroll movements.
+                setGridScroll((previous) =>
+                  previous.height === clientHeight &&
+                  Math.abs(scrollTop - previous.top) < gridRowHeight * 2
+                    ? previous
+                    : { top: scrollTop, height: clientHeight },
+                )
+              })
+            }}
+            afterTable={
+              <>
+                <div ref={sentinelRef} className="infinite-sentinel" aria-hidden="true" />
+                <div
+                  aria-hidden="true"
+                  style={{
+                    height: (visibleQueryRows.length - gridWindowEnd) * gridRowHeight,
+                  }}
+                />
+              </>
+            }
             className="console-result"
             columns={queryGridColumns}
-            rows={visibleQueryRows}
+            rows={visibleQueryRows.slice(gridWindowStart, gridWindowEnd)}
             rowKey={(_row, rowIndex) =>
-              queryIdentityFor(recordFromColumns(queryColumnsRaw, visibleQueryRows[rowIndex]!))
-                .rowKey
+              queryIdentities[gridWindowStart + rowIndex]?.rowKey ??
+              gridWindowStart + rowIndex
             }
             cellClassName={({ rowIndex, column }) => {
-              const record = recordFromColumns(
-                queryColumnsRaw,
-                visibleQueryRows[rowIndex]!,
-              )
-              const identity = queryIdentityFor(record)
+              const identity = queryIdentities[gridWindowStart + rowIndex]!
               const rowKey = identity.rowKey
               const hasStaged = Object.prototype.hasOwnProperty.call(
                 staged[rowKey]?.changes ?? {},
@@ -1048,7 +1145,7 @@ export function DataBrowser({
                 .join(' ')
             }}
             onCellClick={async ({ rowIndex, column }) => {
-              const record = recordFromColumns(queryColumnsRaw, visibleQueryRows[rowIndex]!)
+              const record = queryRecords[gridWindowStart + rowIndex]!
               let association = associationForColumn(
                 effectiveAssociations,
                 queryTable,
@@ -1083,16 +1180,14 @@ export function DataBrowser({
               // handler); editing starts on double-click.
             }}
             onCellDoubleClick={({ rowIndex, column }) => {
-              const record = recordFromColumns(queryColumnsRaw, visibleQueryRows[rowIndex]!)
+              const identity = queryIdentities[gridWindowStart + rowIndex]!
               setRefPopup(null)
-              startCell(column, queryIdentityFor(record))
+              startCell(column, identity)
             }}
             renderCell={({ rowIndex, column }) => {
-              const record = recordFromColumns(
-                queryColumnsRaw,
-                visibleQueryRows[rowIndex]!,
-              )
-              const identity = queryIdentityFor(record)
+              const absoluteIndex = gridWindowStart + rowIndex
+              const record = queryRecords[absoluteIndex]!
+              const identity = queryIdentities[absoluteIndex]!
               const rowKey = identity.rowKey
               const rowChanges = staged[rowKey]?.changes ?? {}
               const hasStaged = Object.prototype.hasOwnProperty.call(
@@ -1108,7 +1203,7 @@ export function DataBrowser({
                 return (
                   <input
                     autoFocus
-                    aria-label={`${column.name} row ${rowIndex + 1}`}
+                    aria-label={`${column.name} row ${absoluteIndex + 1}`}
                     value={display ?? ''}
                     onChange={(event) =>
                       updateCell(record, column.name, event.target.value, identity)
@@ -1131,31 +1226,39 @@ export function DataBrowser({
               )
             }}
             extraRow={
-              adding && queryTable !== null ? (
-                <tr className="data-new-row">
-                  <td className="row-number" />
-                  {queryGridColumns.map((column) => (
-                    <td key={column.name}>
-                      <input
-                        aria-label={`${column.name} new row`}
-                        value={newRow[column.name] ?? ''}
-                        onChange={(event) =>
-                          setNewRow((current) => ({
-                            ...current,
-                            [column.name]: event.target.value,
-                          }))
-                        }
-                      />
-                    </td>
-                  ))}
-                </tr>
-              ) : undefined
+              <>
+                {gridWindowStart > 0 && (
+                  <tr className="grid-window-spacer" aria-hidden="true">
+                    <td
+                      colSpan={queryGridColumns.length + 1}
+                      style={{ height: gridWindowStart * gridRowHeight }}
+                    />
+                  </tr>
+                )}
+                {adding && queryTable !== null && (
+                  <tr className="data-new-row">
+                    <td className="row-number" />
+                    {queryGridColumns.map((column) => (
+                      <td key={column.name}>
+                        <input
+                          aria-label={`${column.name} new row`}
+                          value={newRow[column.name] ?? ''}
+                          onChange={(event) =>
+                            setNewRow((current) => ({
+                              ...current,
+                              [column.name]: event.target.value,
+                            }))
+                          }
+                        />
+                      </td>
+                    ))}
+                  </tr>
+                )}
+              </>
             }
             selectedRowKey={selectedRowKey}
             onRowClick={({ rowIndex }) => {
-              const identity = queryIdentityFor(
-                recordFromColumns(queryColumnsRaw, visibleQueryRows[rowIndex]!),
-              )
+              const identity = queryIdentities[gridWindowStart + rowIndex]!
               setSelectedRowKey(identity.rowKey)
               setPendingDelete(null)
             }}

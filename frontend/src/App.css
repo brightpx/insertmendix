@@ -2356,3 +2356,28 @@ textarea:focus {
   border-color: var(--border);
   box-shadow: 0 12px 32px -12px rgba(24, 24, 27, 0.25);
 }
+
+/* Grid windowing spacer + lean motion: no panel entrance transforms and
+   no button lift/shadow transitions (they repaint on hover/scroll). */
+.grid-window-spacer td {
+  padding: 0;
+  border: none;
+  font-size: 0;
+  line-height: 0;
+}
+
+.panel,
+.app-topbar {
+  animation: none;
+}
+
+button {
+  transition:
+    background 0.15s ease,
+    border-color 0.15s ease;
+}
+
+button:hover:not(:disabled) {
+  transform: none;
+  box-shadow: none;
+}
