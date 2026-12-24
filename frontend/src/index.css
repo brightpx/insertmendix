@@ -1,18 +1,18 @@
 :root {
-  /* Midnight theme: deep navy surfaces, pale moonlit text, sky/indigo glow. */
-  --text: #a5b4cc;
-  --text-h: #eef2ff;
-  --bg: #070d1a;
-  --panel-bg: #0f1930;
-  --panel-bg-2: #16233f;
-  --border: #263659;
-  --code-bg: #0a1322;
+  /* Black theme: near-black surfaces, neutral text, sky accent. No gradients. */
+  --text: #a3a3ad;
+  --text-h: #f4f4f5;
+  --bg: #050506;
+  --panel-bg: #0c0c0e;
+  --panel-bg-2: #131316;
+  --border: #26262c;
+  --code-bg: #070708;
   --accent: #38bdf8;
   --accent-2: #818cf8;
   --accent-bg: rgba(56, 189, 248, 0.14);
   --accent-border: rgba(125, 211, 252, 0.45);
   --shadow:
-    rgba(2, 6, 18, 0.55) 0 18px 40px -18px, rgba(2, 6, 18, 0.4) 0 6px 16px -6px;
+    rgba(0, 0, 0, 0.7) 0 18px 40px -18px, rgba(0, 0, 0, 0.5) 0 6px 16px -6px;
 
   --sans: system-ui, 'Segoe UI', Roboto, sans-serif;
   --heading: system-ui, 'Segoe UI', Roboto, sans-serif;
@@ -41,12 +41,7 @@
   display: flex;
   flex-direction: column;
   box-sizing: border-box;
-  background:
-    radial-gradient(1100px 520px at 15% -10%, rgba(99, 102, 241, 0.28), transparent 60%),
-    radial-gradient(900px 480px at 92% -5%, rgba(56, 189, 248, 0.18), transparent 55%),
-    radial-gradient(700px 700px at 50% 115%, rgba(129, 140, 248, 0.12), transparent 60%),
-    var(--bg);
-  background-attachment: fixed;
+  background: var(--bg);
 }
 
 body {
