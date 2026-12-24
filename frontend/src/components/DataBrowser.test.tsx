@@ -62,6 +62,12 @@ describe('DataBrowser', () => {
 
     expect(await screen.findByText('Ada')).toBeInTheDocument()
     expect(screen.getByText(/Showing 1 of 1 rows/)).toBeInTheDocument()
+    // Leading row numbers and the fixed footer stay visible while scrolling.
+    expect(screen.getByRole('columnheader', { name: '#' })).toBeInTheDocument()
+    expect(document.querySelector('tbody td.row-number')?.textContent).toBe('1')
+    expect(document.querySelector('.data-footer')?.textContent).toContain(
+      'MyModule.Customer · table customer · Showing 1 of 1 rows',
+    )
 
     // Clicking the cell turns it into an input; the edit is staged, not saved yet.
     fireEvent.click(screen.getByText('Ada'))
@@ -333,7 +339,13 @@ describe('DataBrowser', () => {
     )
     expect(screen.getByText('QueryName')).toBeInTheDocument()
     expect(screen.queryByLabelText('Table')).not.toBeInTheDocument()
-    expect(screen.getByText(/MyModule\.Customer · table customer/)).toBeInTheDocument()
+    expect(
+      screen.getAllByText(/MyModule\.Customer · table customer/).length,
+    ).toBeGreaterThanOrEqual(1)
+    expect(document.querySelector('tbody td.row-number')?.textContent).toBe('1')
+    expect(document.querySelector('.data-footer')?.textContent).toContain(
+      'Query result · MyModule.Customer · table customer · Showing 1 of 1 rows',
+    )
 
     fireEvent.click(screen.getByText('QueryName'))
     const input = screen.getByLabelText('name row 1')

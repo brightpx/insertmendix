@@ -72,6 +72,83 @@ export function resolveQueryEntity(
   return undefined
 }
 
+/**
+ * Auto-aliases a query so column qualifiers resolve instead of erroring:
+ * when the text references `cc.active` but the FROM/JOIN table has no alias
+ * yet, the qualifier itself (`cc`, the part of `cc$customer` before `$`) is
+ * inserted right after that table reference. Already-aliased tables, full
+ * table qualifiers and unrelated prefixes are left untouched.
+ */
+export function applyAutoAliases(
+  text: string,
+  entities: readonly EntitySummary[],
+): string {
+  const aliases = parseTableAliases(text)
+
+  // Qualifiers actually referenced (`cc.active`), in first-use order.
+  const referenced: { lower: string; original: string }[] = []
+  const seen = new Set<string>()
+  for (const match of text.matchAll(/([A-Za-z_][\w$]*)\s*\.\s*([A-Za-z_][\w$]*)/g)) {
+    const original = match[1]!
+    const lower = original.toLowerCase()
+    if (aliases.has(lower) || seen.has(lower)) continue
+    seen.add(lower)
+    referenced.push({ lower, original })
+  }
+  if (referenced.length === 0) return text
+
+  const occurrencePattern =
+    /\b(?:from|join|update|into)\s+((?:\[?[\w$]+\]?\s*\.\s*)?(\[?"?[A-Za-z_][\w$]*"?\]?))(\s+(?:as\s+)?([A-Za-z_][\w$]*))?/gi
+  const insertions: { pos: number; text: string }[] = []
+  const usedPrefixes = new Set<string>()
+
+  for (const match of text.matchAll(occurrencePattern)) {
+    const tableRef = match[2]!
+    const alias = match[4]
+    const hasAlias =
+      alias !== undefined && !ALIAS_STOP_WORDS.has(alias.toLowerCase())
+    if (hasAlias) continue
+
+    const clean = tableRef.replace(/[[\]"]/g, '')
+    const candidates = new Set<string>([clean.toLowerCase()])
+    for (const part of clean.split('$')) {
+      if (part !== '') candidates.add(part.toLowerCase())
+    }
+    const resolved = resolveEntityForName(entities, clean, aliases)
+    if (resolved !== undefined) {
+      const shortName = resolved.entityName.split('.').pop()
+      if (shortName !== undefined && shortName !== '') {
+        candidates.add(shortName.toLowerCase())
+      }
+      for (const part of resolved.tableName.split('$')) {
+        if (part !== '') candidates.add(part.toLowerCase())
+      }
+    }
+
+    const prefix = referenced.find(
+      (entry) => candidates.has(entry.lower) && !usedPrefixes.has(entry.lower),
+    )
+    if (prefix === undefined) continue
+    usedPrefixes.add(prefix.lower)
+
+    const full = match[0]
+    const tableEnd =
+      (match.index ?? 0) +
+      full.indexOf(tableRef) +
+      tableRef.length
+    insertions.push({ pos: tableEnd, text: ` ${prefix.original}` })
+  }
+
+  if (insertions.length === 0) return text
+  insertions.sort((a, b) => b.pos - a.pos)
+  let result = text
+  for (const insertion of insertions) {
+    result =
+      result.slice(0, insertion.pos) + insertion.text + result.slice(insertion.pos)
+  }
+  return result
+}
+
 function tableCompletions(
   entities: readonly EntitySummary[],
   fragment: string,

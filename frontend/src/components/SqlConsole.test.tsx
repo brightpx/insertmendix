@@ -1,6 +1,10 @@
 import { fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { computeSqlSuggestions, resolveQueryEntity } from '../sqlSuggestions'
+import {
+  applyAutoAliases,
+  computeSqlSuggestions,
+  resolveQueryEntity,
+} from '../sqlSuggestions'
 import { SqlConsole } from './SqlConsole'
 
 const entities = [
@@ -49,6 +53,28 @@ describe('computeSqlSuggestions', () => {
       resolveQueryEntity('SELECT * FROM dbo.[cc$customer] c', entities)?.tableName,
     ).toBe('cc$customer')
     expect(resolveQueryEntity('SELECT 1', entities)).toBeUndefined()
+  })
+
+  it('auto-aliases a qualifier with no FROM alias so the query cannot error on it', () => {
+    expect(
+      applyAutoAliases('SELECT * FROM cc$customer WHERE cc.active = 0', entities),
+    ).toBe('SELECT * FROM cc$customer cc WHERE cc.active = 0')
+    expect(
+      applyAutoAliases('SELECT * FROM dbo.[cc$customer] WHERE cc.active = 0', entities),
+    ).toBe('SELECT * FROM dbo.[cc$customer] cc WHERE cc.active = 0')
+    expect(
+      applyAutoAliases('SELECT * FROM cc$customer WHERE customer.active = 0', entities),
+    ).toBe('SELECT * FROM cc$customer customer WHERE customer.active = 0')
+    // Already aliased, fully qualified, or unrelated qualifiers stay untouched.
+    expect(
+      applyAutoAliases('SELECT * FROM cc$customer cc WHERE cc.active = 0', entities),
+    ).toBe('SELECT * FROM cc$customer cc WHERE cc.active = 0')
+    expect(
+      applyAutoAliases('SELECT * FROM cc$customer WHERE cc$customer.active = 0', entities),
+    ).toBe('SELECT * FROM cc$customer WHERE cc$customer.active = 0')
+    expect(
+      applyAutoAliases('SELECT * FROM cc$customer WHERE other.active = 0', entities),
+    ).toBe('SELECT * FROM cc$customer WHERE other.active = 0')
   })
 
   it('suggests columns of the mentioned table in the SELECT list', () => {
@@ -177,5 +203,88 @@ describe('SqlConsole', () => {
     expect(JSON.parse(String(init.body))).toEqual({
       sql: "UPDATE [customer] SET [name] = 'x'",
     })
+  })
+
+  it('fills in the missing cc alias before running so cc.active cannot error', async () => {
+    const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) =>
+      jsonResponse({
+        kind: 'select',
+        columns: ['id'],
+        rows: [['1']],
+        rowCount: 1,
+        truncated: false,
+        durationMs: 3,
+      }),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+
+    render(
+      <SqlConsole
+        databaseName="mendix"
+        entities={entities}
+        dialect="sqlserver"
+        initialSql="SELECT * FROM cc$customer WHERE cc.active = 0"
+      />,
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Run query' }))
+
+    expect(await screen.findByText(/1 row in 3 ms/)).toBeInTheDocument()
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit]
+    expect(JSON.parse(String(init.body))).toEqual({
+      sql: 'SELECT * FROM cc$customer cc WHERE cc.active = 0',
+    })
+  })
+
+  it('keeps multiple query tabs, switches between them and autosaves them', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => jsonResponse({ kind: 'select', columns: [], rows: [], rowCount: 0, durationMs: 1 })),
+    )
+    localStorage.removeItem('insertmendix.sqlConsole.tabs.v1')
+
+    render(
+      <SqlConsole
+        databaseName="mendix"
+        entities={entities}
+        dialect="sqlserver"
+        initialSql="SELECT * FROM cc$customer"
+      />,
+    )
+
+    expect(screen.getByRole('tab', { name: 'Query 1' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    )
+    expect(screen.getByText('Auto-saved')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'New query tab' }))
+    expect(screen.getByRole('tab', { name: 'Query 2' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    )
+    expect(screen.getByRole('button', { name: 'Run query' })).toBeDisabled()
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Query 1' }))
+    expect(screen.getByRole('tab', { name: 'Query 1' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    )
+    expect(screen.getByRole('button', { name: 'Run query' })).toBeEnabled()
+
+    const saved = JSON.parse(
+      localStorage.getItem('insertmendix.sqlConsole.tabs.v1') ?? '{}',
+    ) as {
+      tabs: { title: string; sql: string }[]
+      activeTabId: string
+    }
+    expect(saved.tabs).toHaveLength(2)
+    expect(saved.tabs[0]?.sql).toContain('SELECT * FROM cc$customer')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Close Query 2' }))
+    expect(screen.queryByRole('tab', { name: 'Query 2' })).not.toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: 'Query 1' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    )
   })
 })

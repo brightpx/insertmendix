@@ -1008,3 +1008,463 @@ input::placeholder {
   color: #64748f;
   text-align: center;
 }
+
+/* Data Browser: leading row numbers + fixed footer kept visible on scroll. */
+.data-browser {
+  padding-bottom: 84px;
+}
+
+.data-table .row-number {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  min-width: 40px;
+  text-align: center;
+  font-family: var(--mono);
+  font-size: 11px;
+  color: #64748f;
+  background: #101b31;
+}
+
+.data-table thead th.row-number {
+  z-index: 2;
+  background: #14213e;
+  color: var(--text-h);
+  font-weight: 600;
+}
+
+.data-table tbody tr:hover .row-number {
+  color: var(--accent);
+}
+
+.data-footer {
+  position: fixed;
+  left: 12px;
+  right: 12px;
+  bottom: 12px;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  max-width: 1180px;
+  margin: 0 auto;
+  box-sizing: border-box;
+  padding: 10px 16px;
+  border: 1px solid var(--accent-border);
+  border-radius: 12px;
+  background: rgba(10, 19, 34, 0.92);
+  backdrop-filter: blur(12px);
+  box-shadow: var(--shadow);
+  font-size: 12px;
+  animation: lm-footer-in 0.35s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.data-footer-text {
+  color: var(--text-h);
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.data-footer-loading {
+  color: var(--accent);
+  animation: lm-pulse-soft 1s ease-in-out infinite;
+}
+
+.data-footer-pending {
+  margin-left: auto;
+  color: #fcd9a0;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+/* SQL Console query tabs (autosaved sessions). */
+.sql-tabs {
+  display: flex;
+  align-items: stretch;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 10px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--border);
+}
+
+.sql-tab {
+  display: inline-flex;
+  align-items: center;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 8px 8px 0 0;
+  background: rgba(255, 255, 255, 0.03);
+  transition: background 0.2s ease, border-color 0.2s ease, transform 0.2s ease;
+}
+
+.sql-tab:hover {
+  transform: translateY(-1px);
+}
+
+.sql-tab.is-active {
+  border-color: var(--accent-border);
+  background: var(--accent-bg);
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+
+.sql-tab-main {
+  border: none;
+  background: transparent;
+  padding: 6px 6px 6px 12px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-h);
+}
+
+.sql-tab-main:hover:not(:disabled) {
+  background: transparent;
+}
+
+.sql-tab-close {
+  border: none;
+  background: transparent;
+  padding: 4px 8px 4px 2px;
+  color: #64748f;
+}
+
+.sql-tab-close:hover:not(:disabled) {
+  background: transparent;
+  color: #fda4af;
+}
+
+.sql-tab-close .btn-icon {
+  width: 12px;
+  height: 12px;
+}
+
+.sql-tab-add {
+  padding: 6px 9px;
+}
+
+.sql-tabs-autosaved {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+  color: #6ee7b7;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.sql-tabs-autosaved .btn-icon {
+  width: 12px;
+  height: 12px;
+}
+
+/* ------------------------------------------------------------------ */
+/* Motion: full animations everywhere (no reduced-motion disabling).   */
+/* ------------------------------------------------------------------ */
+
+@keyframes lm-fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes lm-pop-in {
+  from {
+    opacity: 0;
+    transform: scale(0.94) translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes lm-drop-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes lm-row-in {
+  from {
+    opacity: 0;
+    transform: translateX(-8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes lm-footer-in {
+  from {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes lm-shimmer {
+  from {
+    background-position: 0% 0;
+  }
+  to {
+    background-position: 200% 0;
+  }
+}
+
+@keyframes lm-brand-shift {
+  from {
+    background-position: 0% center;
+  }
+  to {
+    background-position: 200% center;
+  }
+}
+
+@keyframes lm-pulse-soft {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.55;
+  }
+}
+
+@keyframes lm-glow-drift {
+  from {
+    opacity: 0.5;
+    transform: translate3d(-2%, -1%, 0) scale(1);
+  }
+  to {
+    opacity: 0.9;
+    transform: translate3d(2%, 1%, 0) scale(1.06);
+  }
+}
+
+.app-shell {
+  position: relative;
+}
+
+.app-shell::before {
+  content: '';
+  position: fixed;
+  inset: -10% -5% auto -5%;
+  height: 45vh;
+  z-index: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(600px 260px at 20% 0%, rgba(56, 189, 248, 0.16), transparent 65%),
+    radial-gradient(700px 300px at 85% 0%, rgba(129, 140, 248, 0.18), transparent 65%);
+  animation: lm-glow-drift 9s ease-in-out infinite alternate;
+}
+
+.app-topbar,
+.home-layout {
+  position: relative;
+  z-index: 1;
+}
+
+.app-topbar {
+  animation: lm-fade-up 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.panel {
+  animation: lm-fade-up 0.5s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.app-brand {
+  background: linear-gradient(90deg, #e0e7ff, #7dd3fc, #818cf8, #e0e7ff);
+  background-size: 200% auto;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: lm-brand-shift 7s linear infinite;
+}
+
+.page-header h1 {
+  background-size: 200% auto;
+  animation: lm-brand-shift 7s linear infinite;
+}
+
+button {
+  transition:
+    background 0.15s ease,
+    border-color 0.15s ease,
+    transform 0.18s cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 0.2s ease;
+}
+
+button:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow: 0 8px 20px -10px rgba(56, 189, 248, 0.55);
+}
+
+button:active:not(:disabled) {
+  transform: translateY(0) scale(0.97);
+  box-shadow: none;
+}
+
+.btn-icon {
+  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+button:hover:not(:disabled) .btn-icon {
+  transform: scale(1.18);
+}
+
+.modal-close:hover:not(:disabled) .btn-icon {
+  transform: rotate(90deg) scale(1.15);
+}
+
+input,
+select,
+textarea {
+  transition:
+    border-color 0.2s ease,
+    box-shadow 0.2s ease,
+    background 0.2s ease;
+}
+
+input:focus,
+select:focus,
+textarea:focus {
+  box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.25);
+}
+
+::selection {
+  background: rgba(129, 140, 248, 0.5);
+  color: #ffffff;
+}
+
+*::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+*::-webkit-scrollbar-thumb {
+  background: #263659;
+  border-radius: 8px;
+  border: 2px solid var(--bg);
+}
+
+*::-webkit-scrollbar-thumb:hover {
+  background: var(--accent);
+}
+
+.table-item {
+  transition:
+    background 0.18s ease,
+    border-color 0.18s ease,
+    transform 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.table-item:hover:not(:disabled) {
+  transform: translateX(3px);
+}
+
+.saved-connection {
+  transition:
+    border-color 0.2s ease,
+    box-shadow 0.2s ease,
+    transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.saved-connection:hover {
+  transform: translateY(-1px);
+  border-color: var(--accent-border);
+  box-shadow: var(--shadow);
+}
+
+.connection-backdrop {
+  animation: lm-fade-up 0.25s ease both;
+}
+
+.connection-modal-card {
+  animation: lm-pop-in 0.3s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.system-user-dropdown {
+  animation: lm-drop-in 0.18s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.cm-tooltip-autocomplete {
+  animation: lm-pop-in 0.18s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.sql-editor-host .cm-editor {
+  transition: box-shadow 0.25s ease, border-color 0.25s ease;
+}
+
+.sql-editor-host .cm-editor.cm-focused {
+  box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.22);
+}
+
+.data-table tbody tr {
+  animation: lm-row-in 0.35s ease both;
+}
+
+.data-table tbody tr:nth-child(2) { animation-delay: 0.03s; }
+.data-table tbody tr:nth-child(3) { animation-delay: 0.06s; }
+.data-table tbody tr:nth-child(4) { animation-delay: 0.09s; }
+.data-table tbody tr:nth-child(5) { animation-delay: 0.12s; }
+.data-table tbody tr:nth-child(6) { animation-delay: 0.15s; }
+.data-table tbody tr:nth-child(7) { animation-delay: 0.18s; }
+.data-table tbody tr:nth-child(8) { animation-delay: 0.21s; }
+.data-table tbody tr:nth-child(9) { animation-delay: 0.24s; }
+.data-table tbody tr:nth-child(10) { animation-delay: 0.27s; }
+.data-table tbody tr:nth-child(11) { animation-delay: 0.3s; }
+.data-table tbody tr:nth-child(12) { animation-delay: 0.33s; }
+
+.data-table tbody tr {
+  transition: background 0.15s ease;
+}
+
+.data-cell.is-dirty {
+  animation: lm-pulse-soft 1.4s ease-in-out infinite;
+}
+
+.progress-fill {
+  background: linear-gradient(90deg, var(--accent), var(--accent-2), var(--accent));
+  background-size: 200% 100%;
+  animation: lm-shimmer 1.1s linear infinite;
+}
+
+.current-db-chip.is-connected {
+  animation: lm-pulse-soft 3.2s ease-in-out infinite;
+}
+
+.sidebar {
+  animation: lm-fade-up 0.5s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.app-menu button {
+  transition: background 0.2s ease, color 0.2s ease, transform 0.18s ease;
+}
+
+.app-menu button.is-active {
+  animation: lm-pop-in 0.25s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.tab-list [role='tab'] {
+  transition: background 0.2s ease, color 0.2s ease, transform 0.18s ease;
+}
+
+.tab-list [role='tab']:hover {
+  transform: translateY(-1px);
+}

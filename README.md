@@ -71,15 +71,21 @@ component and the existing connection session (PostgreSQL and SQL Server):
   (`@codemirror/lang-sql`) with midnight-themed syntax highlighting and
   autocomplete - keywords (typing `se` offers `SELECT`), tables after
   `FROM`/`JOIN` (typing `cc.` lists tables containing `cc`), and columns after
-  a table/alias dot, all from the connected database. Run SELECT queries and
-  view results (first 1,000 rows) with duration and CSV download in the Data
+  a table/alias dot, all from the connected database. Query tabs are
+  autosaved in the browser (every keystroke, restored on reload), and a
+  missing table alias is filled in automatically before running (e.g.
+  `cc.active` against `FROM cc$customer` becomes `cc$customer cc ...`) so
+  the statement cannot error on the qualifier. Run SELECT queries and view
+  results (first 1,000 rows) with duration and CSV download in the Data
   Browser grid below; when the query reads from one catalog table, that table
   picker is replaced by the queried table and its rows edit/commit exactly
   like browsed rows. Write statements (INSERT/UPDATE/DELETE/DDL) run directly
   in a transaction.
 - **Data Browser**: pick any table, scroll through rows (20 at a time,
-  auto-loaded as you reach the bottom), search across all columns, sort by
-  clicking a column, click cells to stage edits and
+  auto-loaded as you reach the bottom) with a leading row-number column and
+  a fixed footer (table, shown/total rows, pending edits) that stays visible
+  while scrolling, search across all columns, sort by clicking a column,
+  click cells to stage edits and
   **Commit changes** (or **Discard changes**), **Add row**, and **Delete** with
   confirmation. Tables without a primary key are read-only; values are sent
   as parameters and identifiers come from metadata. **Export CSV** / **Export

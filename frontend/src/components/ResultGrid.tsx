@@ -36,6 +36,8 @@ export interface ResultGridProps {
   extraRow?: ReactNode
   /** Row actions rendered in a trailing cell; the header shows "Actions". */
   renderActions?: (row: readonly (string | null)[], rowIndex: number) => ReactNode
+  /** Shows a leading row-number column (1-based position in the full result). */
+  rowNumbers?: boolean
   /** Click handler for cells (e.g. click-to-edit in the Data Browser). */
   onCellClick?: (args: {
     row: readonly (string | null)[]
@@ -63,6 +65,7 @@ export function ResultGrid({
   cellClassName,
   extraRow,
   renderActions,
+  rowNumbers = false,
   onCellClick,
   className,
 }: ResultGridProps) {
@@ -71,6 +74,7 @@ export function ResultGrid({
       <table className={`data-table${className ? ` ${className}` : ''}`}>
         <thead>
           <tr>
+            {rowNumbers && <th className="row-number">#</th>}
             {columns.map((column, columnIndex) => (
               <th key={`${column.name}-${columnIndex}`}>
                 {onSort !== undefined ? (
@@ -97,6 +101,7 @@ export function ResultGrid({
           {extraRow}
           {rows.map((row, rowIndex) => (
             <tr key={rowKey?.(row, rowIndex) ?? rowIndex}>
+              {rowNumbers && <td className="row-number">{rowIndex + 1}</td>}
               {columns.map((column, columnIndex) => {
                 const value = row[columnIndex] ?? null
                 return (

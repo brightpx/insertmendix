@@ -733,6 +733,7 @@ export function DataBrowser({
             </a>
           </div>
           <ResultGrid
+            rowNumbers
             className="console-result"
             columns={queryGridColumns}
             rows={visibleQueryRows}
@@ -856,13 +857,6 @@ export function DataBrowser({
                 : undefined
             }
           />
-          {queryRowsLocal.length > 0 && (
-            <p className="insert-hint infinite-status">
-              Showing {visibleQueryRows.length} of {queryRowsLocal.length} rows
-              {visibleQueryRows.length < queryRowsLocal.length &&
-                ' — scroll to load more'}
-            </p>
-          )}
           <div ref={sentinelRef} className="infinite-sentinel" aria-hidden="true" />
         </>
       ) : entity === '' ? (
@@ -876,6 +870,7 @@ export function DataBrowser({
           </p>
 
           <ResultGrid
+            rowNumbers
             columns={data.columns}
             rows={data.rows.map((row) =>
               data.columns.map((column) => row[column.name] ?? null),
@@ -1014,14 +1009,38 @@ export function DataBrowser({
 
           {data.rows.length === 0 && !adding && <p className="insert-hint">No rows found.</p>}
 
-          {data.rows.length > 0 && (
-            <p className="insert-hint infinite-status">
-              Showing {data.rows.length} of {data.total} rows
-              {data.rows.length < data.total && ' — scroll to load more'}
-            </p>
-          )}
           <div ref={sentinelRef} className="infinite-sentinel" aria-hidden="true" />
         </>
+      )}
+
+      {(queryMode || data !== null) && (
+        <div className="data-footer" role="status">
+          <span className="data-footer-text">
+            {queryMode
+              ? `Query result${
+                  queryTable !== null
+                    ? ` · ${queryTable.entity} · table ${queryTable.table}`
+                    : queryResult.entity !== undefined
+                      ? ` · ${queryResult.entity}`
+                      : ''
+                } · Showing ${visibleQueryRows.length} of ${queryRowsLocal.length} rows${
+                  visibleQueryRows.length < queryRowsLocal.length
+                    ? ' — scroll to load more'
+                    : ''
+                }`
+              : data !== null
+                ? `${data.entity} · table ${data.table} · Showing ${data.rows.length} of ${data.total} rows${
+                    data.rows.length < data.total ? ' — scroll to load more' : ''
+                  }`
+                : ''}
+          </span>
+          {loading && <span className="data-footer-loading">Loading…</span>}
+          {stagedCount > 0 && (
+            <span className="data-footer-pending">
+              {stagedCount} unsaved {stagedCount === 1 ? 'change' : 'changes'}
+            </span>
+          )}
+        </div>
       )}
     </section>
   )

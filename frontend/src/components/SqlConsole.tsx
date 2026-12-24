@@ -25,6 +25,7 @@ import {
   type EntitySummary,
 } from '../api/client'
 import {
+  applyAutoAliases,
   computeSqlSuggestions,
   parseTableAliases,
   resolveEntityForName,
@@ -112,6 +113,66 @@ const editorTheme = EditorView.theme(
   { dark: true },
 )
 
+/** One editor session tab in the SQL Console. */
+export interface SqlConsoleTab {
+  id: string
+  title: string
+  sql: string
+}
+
+const SQL_TABS_STORAGE_KEY = 'insertmendix.sqlConsole.tabs.v1'
+
+function newSqlTabId(): string {
+  return typeof crypto !== 'undefined' && 'randomUUID' in crypto
+    ? crypto.randomUUID()
+    : `tab-${Date.now()}-${Math.floor(Math.random() * 1_000_000)}`
+}
+
+function createSqlTab(sql: string, number: number): SqlConsoleTab {
+  return { id: newSqlTabId(), title: `Query ${number}`, sql }
+}
+
+interface SqlTabState {
+  tabs: SqlConsoleTab[]
+  activeTabId: string
+}
+
+/**
+ * Restores the autosaved tabs from this browser. A non-empty `initialSql`
+ * (tests) always wins as a single fresh tab instead.
+ */
+function loadSqlTabs(initialSql: string): SqlTabState {
+  if (initialSql.trim() !== '') {
+    const tab = createSqlTab(initialSql, 1)
+    return { tabs: [tab], activeTabId: tab.id }
+  }
+  try {
+    const raw = localStorage.getItem(SQL_TABS_STORAGE_KEY)
+    if (raw !== null) {
+      const parsed = JSON.parse(raw) as Partial<SqlTabState>
+      if (Array.isArray(parsed.tabs) && parsed.tabs.length > 0) {
+        const tabs = parsed.tabs.filter(
+          (tab): tab is SqlConsoleTab =>
+            typeof tab === 'object' &&
+            tab !== null &&
+            typeof (tab as SqlConsoleTab).id === 'string' &&
+            typeof (tab as SqlConsoleTab).title === 'string' &&
+            typeof (tab as SqlConsoleTab).sql === 'string',
+        )
+        if (tabs.length > 0) {
+          const active =
+            tabs.find((tab) => tab.id === parsed.activeTabId) ?? tabs[0]!
+          return { tabs, activeTabId: active.id }
+        }
+      }
+    }
+  } catch {
+    // Corrupt or unavailable storage: fall through to one fresh tab.
+  }
+  const tab = createSqlTab('', 1)
+  return { tabs: [tab], activeTabId: tab.id }
+}
+
 /**
  * The SQL Console menu: a CodeMirror SQL editor at the top (syntax colouring
  * and autocomplete for keywords via @codemirror/lang-sql, plus tables/columns
@@ -127,14 +188,20 @@ export function SqlConsole({
 }: SqlConsoleProps) {
   const queryFieldId = useId()
 
-  const [sql, setSql] = useState(initialSql)
+  const [tabState, setTabState] = useState<SqlTabState>(() => loadSqlTabs(initialSql))
+  const tabs = tabState.tabs
+  const activeTabId = tabState.activeTabId
+  const initialTabSql =
+    tabState.tabs.find((tab) => tab.id === tabState.activeTabId)?.sql ?? ''
+  const [sql, setSql] = useState(initialTabSql)
   const [result, setResult] = useState<ConsoleQueryResult | null>(null)
   const [error, setError] = useState('')
   const [running, setRunning] = useState(false)
 
   const containerRef = useRef<HTMLDivElement | null>(null)
   const viewRef = useRef<EditorView | null>(null)
-  const sqlRef = useRef(initialSql)
+  const sqlRef = useRef(initialTabSql)
+  const activeTabIdRef = useRef(activeTabId)
   const languageCompartment = useRef(new Compartment())
   const entitiesRef = useRef(entities)
   const columnsCache = useRef(new Map<string, Promise<ConsoleColumn[]>>())
@@ -142,6 +209,23 @@ export function SqlConsole({
   useEffect(() => {
     entitiesRef.current = entities
   }, [entities])
+
+  // Tabs autosave on every change (including every keystroke via the editor
+  // listener below), so a refresh or workspace switch loses nothing.
+  useEffect(() => {
+    activeTabIdRef.current = activeTabId
+  }, [activeTabId])
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(
+        SQL_TABS_STORAGE_KEY,
+        JSON.stringify({ tabs, activeTabId }),
+      )
+    } catch {
+      // Storage can be unavailable (private mode); tabs still work in memory.
+    }
+  }, [tabs, activeTabId])
 
   const completionSource = useMemo<CompletionSource>(() => {
     return async (context) => {
@@ -241,6 +325,13 @@ export function SqlConsole({
               const next = update.state.doc.toString()
               sqlRef.current = next
               setSql(next)
+              const activeId = activeTabIdRef.current
+              setTabState((previous) => ({
+                ...previous,
+                tabs: previous.tabs.map((tab) =>
+                  tab.id === activeId ? { ...tab, sql: next } : tab,
+                ),
+              }))
             }
           }),
           editorTheme,
@@ -266,8 +357,71 @@ export function SqlConsole({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [dialect])
 
+  /** Replaces the editor document (tab switch / auto-alias), keeping refs in sync. */
+  function setEditorSql(next: string) {
+    const view = viewRef.current
+    if (view !== null) {
+      view.dispatch({
+        changes: { from: 0, to: view.state.doc.length, insert: next },
+        selection: { anchor: next.length },
+      })
+    }
+    sqlRef.current = next
+    setSql(next)
+  }
+
+  function switchToTab(id: string) {
+    const tab = tabs.find((entry) => entry.id === id)
+    if (tab === undefined || id === activeTabId) return
+    activeTabIdRef.current = id
+    setTabState((previous) => ({ ...previous, activeTabId: id }))
+    setError('')
+    setResult(null)
+    setEditorSql(tab.sql)
+  }
+
+  function addTab() {
+    const tab = createSqlTab('', tabs.length + 1)
+    activeTabIdRef.current = tab.id
+    setTabState({ tabs: [...tabs, tab], activeTabId: tab.id })
+    setError('')
+    setResult(null)
+    setEditorSql('')
+  }
+
+  function closeTab(event: { stopPropagation: () => void }, id: string) {
+    event.stopPropagation()
+    if (tabs.length <= 1) {
+      setTabState((previous) => ({
+        ...previous,
+        tabs: previous.tabs.map((tab) => ({ ...tab, sql: '' })),
+      }))
+      setError('')
+      setResult(null)
+      setEditorSql('')
+      return
+    }
+    const closingIndex = tabs.findIndex((tab) => tab.id === id)
+    const remaining = tabs.filter((tab) => tab.id !== id)
+    const wasActive = id === activeTabId
+    const nextActive = wasActive
+      ? (remaining[Math.min(closingIndex, remaining.length - 1)] ?? remaining[0]!)
+      : (remaining.find((tab) => tab.id === activeTabId) ?? remaining[0]!)
+    activeTabIdRef.current = nextActive.id
+    setTabState({ tabs: remaining, activeTabId: nextActive.id })
+    if (wasActive) {
+      setError('')
+      setResult(null)
+      setEditorSql(nextActive.sql)
+    }
+  }
+
   async function handleRun() {
-    const query = sqlRef.current
+    // Fill in a missing table alias (e.g. `cc.active` against `cc$customer`
+    // with no alias) so the statement runs instead of erroring on the name.
+    const withAliases = applyAutoAliases(sqlRef.current, entitiesRef.current)
+    if (withAliases !== sqlRef.current) setEditorSql(withAliases)
+    const query = withAliases
     if (query.trim() === '') {
       setError('Enter a SQL query')
       return
@@ -308,6 +462,45 @@ export function SqlConsole({
   return (
     <section className="panel sql-console">
       <h2>SQL Console</h2>
+      <div className="sql-tabs" role="tablist" aria-label="SQL query tabs">
+        {tabs.map((tab) => (
+          <div
+            key={tab.id}
+            className={tab.id === activeTabId ? 'sql-tab is-active' : 'sql-tab'}
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab.id === activeTabId}
+              className="sql-tab-main"
+              onClick={() => switchToTab(tab.id)}
+            >
+              {tab.title}
+            </button>
+            <button
+              type="button"
+              className="sql-tab-close"
+              aria-label={`Close ${tab.title}`}
+              onClick={(event) => closeTab(event, tab.id)}
+            >
+              <Icon name="x" />
+            </button>
+          </div>
+        ))}
+        <button
+          type="button"
+          className="sql-tab-add"
+          aria-label="New query tab"
+          title="New query tab"
+          onClick={addTab}
+        >
+          <Icon name="plus" />
+        </button>
+        <span className="sql-tabs-autosaved">
+          <Icon name="check" />
+          Auto-saved
+        </span>
+      </div>
       <div className="form-field console-query-field">
         <label htmlFor={queryFieldId}>SQL query</label>
         <div ref={containerRef} className="sql-editor-host" />
