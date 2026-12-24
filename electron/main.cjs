@@ -49,10 +49,33 @@ if (!gotLock) {
   })
 }
 
+/**
+ * Copies the connections bundled with the app into the per-user data folder
+ * on first launch (no connections file yet). Existing user data is never
+ * overwritten, so edits, additions and deletions always win.
+ */
+function seedConnections(seedFile, connectionsFile) {
+  if (fs.existsSync(connectionsFile) || !fs.existsSync(seedFile)) return
+  try {
+    const parsed = JSON.parse(fs.readFileSync(seedFile, 'utf8'))
+    if (!Array.isArray(parsed.connections) || parsed.connections.length === 0) return
+    fs.mkdirSync(path.dirname(connectionsFile), { recursive: true })
+    fs.copyFileSync(seedFile, connectionsFile)
+    try {
+      fs.chmodSync(connectionsFile, 0o600)
+    } catch {
+      // Not supported on every filesystem; the per-user folder is private.
+    }
+  } catch {
+    // A corrupt seed must not stop the app from starting.
+  }
+}
+
 async function start() {
   const dataDir = app.getPath('userData')
   fs.mkdirSync(dataDir, { recursive: true })
   const connectionsFile = path.join(dataDir, 'connections.json')
+  seedConnections(path.join(appRoot, 'electron-dist', 'seed-connections.json'), connectionsFile)
 
   const expressApp = createApp({
     staticDir,

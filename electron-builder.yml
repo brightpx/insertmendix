@@ -5,7 +5,7 @@ directories:
   buildResources: electron-assets
 files:
   - electron/main.cjs
-  - electron-dist/server.cjs
+  - electron-dist/**/*
   - electron-assets/icon.png
   - frontend/dist/**/*
   - package.json

@@ -54,6 +54,10 @@ Notes:
 - Saved connections live in the per-user data folder
   (`%APPDATA%\insertmendix\connections.json`), separate from the browser/exe
   version's `data/connections.json` (the packaged Electron app's own data folder).
+  The local `data/connections.json` is copied into the build during `npm run
+  electron:build` (as `electron-dist/seed-connections.json`, never committed) and
+  seeded into that folder on first launch when no connections file exists yet;
+  existing user data is never overwritten.
 - Export CSV/Excel opens a native save dialog defaulting to Downloads; `.sql`
   uploads use the native file picker. `mxcli` still has to be on `PATH` for the
   staging import path.
@@ -110,7 +114,9 @@ component and the existing connection session (PostgreSQL and SQL Server):
   autosaved in the browser (every keystroke, restored on reload); highlighting
   part of the editor and pressing **Run selection** runs only that part;
   accepting a table after FROM/JOIN with Tab/Enter appends its alias
-  (`cc$customer` → `cc$customer cc`), and a missing table alias is filled in
+  (`cc$customer` → `cc$customer cc`; long module prefixes are abbreviated via
+  `MODULE_ALIASES` in `sqlSuggestions.ts`, e.g. `administration$channel` →
+  `administration$channel am`), and a missing table alias is filled in
   automatically before running (e.g.
   `cc.active` against `FROM cc$customer` becomes `cc$customer cc ...`) so
   the statement cannot error on the qualifier. Non-ASCII string literals
