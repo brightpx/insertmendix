@@ -110,9 +110,8 @@ const editorTheme = EditorView.theme(
 /**
  * The SQL Console menu: a CodeMirror SQL editor at the top (syntax colouring
  * and autocomplete for keywords via @codemirror/lang-sql, plus tables/columns
- * from the connected database). Run SELECT queries and view the result grid,
- * export it as CSV, or run write/DDL statements after typing the connected
- * database's name in confirmation.
+ * from the connected database). Run SELECT queries (results show in the Data
+ * Browser grid below) or write/DDL statements directly.
  */
 export function SqlConsole({
   databaseName,
@@ -122,10 +121,8 @@ export function SqlConsole({
   onResult,
 }: SqlConsoleProps) {
   const queryFieldId = useId()
-  const confirmFieldId = useId()
 
   const [sql, setSql] = useState(initialSql)
-  const [confirmName, setConfirmName] = useState('')
   const [result, setResult] = useState<ConsoleQueryResult | null>(null)
   const [error, setError] = useState('')
   const [running, setRunning] = useState(false)
@@ -258,7 +255,7 @@ export function SqlConsole({
     setError('')
     setResult(null)
     try {
-      const next = await runConsoleQuery(query, confirmName.trim())
+      const next = await runConsoleQuery(query)
       setResult(next)
       if (next.kind === 'select') onResult?.(next)
     } catch (queryError) {
@@ -298,21 +295,7 @@ export function SqlConsole({
           <Icon name="play" />
           {running ? 'Running...' : 'Run query'}
         </BusyButton>
-        <div className="form-field console-confirm-field">
-          <label htmlFor={confirmFieldId}>Confirm database name (for writes)</label>
-          <input
-            id={confirmFieldId}
-            value={confirmName}
-            placeholder={`Type "${databaseName}" to allow writes`}
-            onChange={(event) => setConfirmName(event.target.value)}
-          />
-        </div>
       </div>
-      <p className="insert-hint">
-        Run a query against <strong>{databaseName}</strong>. SELECT queries run directly; write
-        statements (INSERT, UPDATE, DELETE, DDL) require typing the database name above. Type to
-        search keywords, tables and columns.
-      </p>
 
       {error !== '' && (
         <p className="error-message" role="alert">

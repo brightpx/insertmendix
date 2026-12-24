@@ -124,7 +124,7 @@ describe('SqlConsole', () => {
     })
   })
 
-  it('sends the confirmation database name for a write query', async () => {
+  it('runs a write query with no confirmation field', async () => {
     const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) =>
       jsonResponse({ kind: 'write', affected: 3, durationMs: 4 }),
     )
@@ -138,16 +138,15 @@ describe('SqlConsole', () => {
         initialSql="UPDATE [customer] SET [name] = 'x'"
       />,
     )
-    fireEvent.change(screen.getByLabelText('Confirm database name (for writes)'), {
-      target: { value: 'mendix' },
-    })
+    expect(
+      screen.queryByLabelText('Confirm database name (for writes)'),
+    ).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Run query' }))
 
     expect(await screen.findByText(/Executed: 3 rows affected/)).toBeInTheDocument()
     const [, init] = fetchMock.mock.calls[0] as [string, RequestInit]
     expect(JSON.parse(String(init.body))).toEqual({
       sql: "UPDATE [customer] SET [name] = 'x'",
-      confirmDatabaseName: 'mendix',
     })
   })
 })

@@ -257,8 +257,7 @@ function readCount(value: unknown, fallback: number, minimum: number, maximum: n
  *
  * Every table/column name used in generated SQL comes from the database's
  * metadata and is quoted; values travel as parameters. Only the SQL Console
- * runs user-supplied SQL, and non-read-only SQL requires the database name to
- * be typed first (the same confirmation as the patch/insert flows).
+ * runs user-supplied SQL; non-read-only SQL runs in one transaction.
  */
 export function createConsoleRouter({ sessions }: ConsoleRouterOptions): Router {
   const router = express.Router();
@@ -479,13 +478,6 @@ export function createConsoleRouter({ sessions }: ConsoleRouterOptions): Router 
         return;
       }
 
-      const confirmDatabaseName = body.confirmDatabaseName;
-      if (typeof confirmDatabaseName !== 'string' || confirmDatabaseName !== db.database) {
-        throw new ConsoleRequestError(
-          'Write queries require typing the connected database name in Confirm database name',
-          409,
-        );
-      }
       const affected = await db.transaction(async (tx) => tx.execute(sql));
       res.json({ kind: 'write', affected, durationMs: Date.now() - startedAt });
     } catch (error) {

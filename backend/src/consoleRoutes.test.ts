@@ -144,7 +144,7 @@ describe('console API', () => {
     expect(updates[1]?.params).toEqual(['Bob', '2']);
   });
 
-  it('runs SELECT queries and requires the database name for writes', async () => {
+  it('runs SELECT queries and writes without a confirmation name', async () => {
     const { app } = await connectedApp();
 
     const read = await request(app)
@@ -162,17 +162,12 @@ describe('console API', () => {
       }),
     );
 
-    const writeWithoutConfirm = await request(app)
-      .post('/api/console/query')
-      .set(header)
-      .send({ sql: 'UPDATE [customer] SET [name] = \'x\'' });
-    expect(writeWithoutConfirm.status).toBe(409);
-
     const write = await request(app)
       .post('/api/console/query')
       .set(header)
-      .send({ sql: 'UPDATE [customer] SET [name] = \'x\'', confirmDatabaseName: 'mendix' });
+      .send({ sql: 'UPDATE [customer] SET [name] = \'x\'' });
     expect(write.status).toBe(200);
     expect(write.body).toEqual(expect.objectContaining({ kind: 'write', affected: 1 }));
+    expect(write.body).not.toHaveProperty('error');
   });
 });

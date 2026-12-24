@@ -73,8 +73,7 @@ component and the existing connection session (PostgreSQL and SQL Server):
   `FROM`/`JOIN` (typing `cc.` lists tables containing `cc`), and columns after
   a table/alias dot, all from the connected database. Run SELECT queries and
   view results (first 1,000 rows) with duration and CSV download; write
-  statements (INSERT/UPDATE/DELETE/DDL) require typing the connected
-  database's name first and run in a transaction.
+  statements (INSERT/UPDATE/DELETE/DDL) run directly in a transaction.
 - **Data Browser**: pick any table, page through rows (25/page), search across
   all columns, sort by clicking a column, click cells to stage edits and
   **Commit changes** (or **Discard changes**), **Add row**, and **Delete** with
