@@ -272,8 +272,10 @@ export function DataBrowser({
   const [saving, setSaving] = useState(false)
   const [exporting, setExporting] = useState<'csv' | 'xlsx' | ''>('')
   const [exportNotice, setExportNotice] = useState('')
+  const [exportProgress, setExportProgress] = useState({ value: 0, max: 1 })
   const [loadingMore, setLoadingMore] = useState(false)
   const [moreExhausted, setMoreExhausted] = useState(false)
+  const [fullscreen, setFullscreen] = useState(false)
   const [error, setError] = useState('')
   const [commitNotice, setCommitNotice] = useState('')
 
@@ -319,6 +321,7 @@ export function DataBrowser({
     setRefError('')
     setExporting('')
     setExportNotice('')
+    setExportProgress({ value: 0, max: 1 })
     setLoadingMore(false)
     setMoreExhausted(false)
     loadingMoreRef.current = false
@@ -843,6 +846,37 @@ export function DataBrowser({
     }
   }, [gridWindowStart, gridWindowEnd, queryResult, gridRowHeight])
 
+  // Full screen: Escape exits, the page behind is locked, and the grid
+  // window re-measures its (much taller) viewport.
+  useEffect(() => {
+    if (!fullscreen) return
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setFullscreen(false)
+    }
+    document.addEventListener('keydown', onKeyDown)
+    const previousOverflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    return () => {
+      document.removeEventListener('keydown', onKeyDown)
+      document.body.style.overflow = previousOverflow
+    }
+  }, [fullscreen])
+
+  useEffect(() => {
+    const syncGridViewport = () => {
+      const frame = tableScrollRef.current
+      if (frame === null) return
+      setGridScroll((previous) =>
+        previous.height === frame.clientHeight && previous.top === frame.scrollTop
+          ? previous
+          : { top: frame.scrollTop, height: frame.clientHeight },
+      )
+    }
+    syncGridViewport()
+    window.addEventListener('resize', syncGridViewport)
+    return () => window.removeEventListener('resize', syncGridViewport)
+  }, [fullscreen])
+
   if (databaseName === '') {
     return (
       <section className="panel data-browser">
@@ -887,9 +921,12 @@ export function DataBrowser({
   }
 
   /**
-   * Exports the current query result (with any staged cell edits applied,
-   * exactly as shown in the grid) to CSV or Excel with SheetJS, loaded
-   * lazily on click so the main bundle stays small.
+   * Exports the ENTIRE query result to CSV or Excel with SheetJS (loaded
+   * lazily on click so the main bundle stays small). The rows already in
+   * the grid are reused (with staged edits applied); any remaining pages
+   * are fetched from the database in 1000-row chunks, so the file always
+   * contains the true total — not just the first page or the rows the
+   * user has scrolled to so far.
    */
   async function handleExport(kind: 'csv' | 'xlsx') {
     if (!queryMode || queryResult.columns === undefined) return
@@ -909,6 +946,15 @@ export function DataBrowser({
             : (record[name] ?? null),
         )
       })
+      const sqlText = queryResult.sql
+      setExportProgress({ value: rows.length, max: Math.max(totalQueryRows, 1) })
+      while (sqlText !== undefined && sqlText !== '' && rows.length < totalQueryRows) {
+        const page = await runConsoleQuery(sqlText, undefined, rows.length)
+        const pageRows = page.rows ?? []
+        if (pageRows.length === 0) break
+        rows.push(...pageRows)
+        setExportProgress({ value: rows.length, max: Math.max(totalQueryRows, 1) })
+      }
       const worksheet = XLSX.utils.aoa_to_sheet([columns, ...rows])
       const base = (queryTable?.table ?? queryResult.table ?? 'query-result').replace(
         /[\\/:*?"<>|\s]+/g,
@@ -941,7 +987,7 @@ export function DataBrowser({
   }
 
   return (
-    <section className="panel data-browser">
+    <section className={`panel data-browser${fullscreen ? ' is-fullscreen' : ''}`}>
       <div className="data-toolbar">
         <div className="data-actions">
           <div className="form-field data-page-size">
@@ -1048,6 +1094,16 @@ export function DataBrowser({
             <Icon name="undo" />
             Discard changes
           </button>
+          <button
+            type="button"
+            className="btn-ghost"
+            onClick={() => setFullscreen((current) => !current)}
+            aria-pressed={fullscreen}
+            title={fullscreen ? 'Exit full screen (Esc)' : 'Expand to full screen'}
+          >
+            <Icon name={fullscreen ? 'minimize' : 'maximize'} />
+            {fullscreen ? 'Exit full screen' : 'Full screen'}
+          </button>
         </div>
       </div>
 
@@ -1099,6 +1155,7 @@ export function DataBrowser({
               onClick={() => void handleExport('csv')}
               disabled={exporting !== ''}
               busy={exporting === 'csv'}
+              progress={exportProgress}
               progressLabel="Export CSV progress"
             >
               <Icon name="download" />
@@ -1110,6 +1167,7 @@ export function DataBrowser({
               onClick={() => void handleExport('xlsx')}
               disabled={exporting !== ''}
               busy={exporting === 'xlsx'}
+              progress={exportProgress}
               progressLabel="Export Excel progress"
             >
               <Icon name="table" />

@@ -11,6 +11,8 @@ export type IconName =
   | 'download'
   | 'file-text'
   | 'layers'
+  | 'maximize'
+  | 'minimize'
   | 'moon'
   | 'panel-left'
   | 'pencil'
@@ -71,6 +73,12 @@ const paths: Record<IconName, ReactNode> = {
       <path d="m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65" />
       <path d="m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65" />
     </>
+  ),
+  maximize: (
+    <path d="M8 3H5a2 2 0 0 0-2 2v3M16 3h3a2 2 0 0 1 2 2v3M16 21h3a2 2 0 0 0 2-2v-3M8 21H5a2 2 0 0 1-2-2v-3" />
+  ),
+  minimize: (
+    <path d="M8 3v3a2 2 0 0 1-2 2H3M21 8h-3a2 2 0 0 1-2-2V3M3 16h3a2 2 0 0 1 2 2v3M16 21v-3a2 2 0 0 1 2-2h3" />
   ),
   moon: (
     <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />

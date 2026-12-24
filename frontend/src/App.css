@@ -2381,3 +2381,23 @@ button:hover:not(:disabled) {
   transform: none;
   box-shadow: none;
 }
+
+/* Data Browser full screen: covers the viewport (below the References
+   popup layer), grid takes all remaining height. */
+.data-browser.is-fullscreen {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding-bottom: 12px;
+  border-radius: 0;
+  overflow: hidden;
+}
+
+.data-browser.is-fullscreen .table-scroll-framed {
+  flex: 1;
+  min-height: 0;
+  max-height: none;
+}

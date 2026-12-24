@@ -135,6 +135,43 @@ describe('DataBrowser', () => {
     await waitFor(() => expect(screen.queryByText('Ada2')).not.toBeInTheDocument())
   })
 
+  it('expands to full screen and exits with the button or Escape', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => jsonResponse({ error: 'unexpected fetch' }, 500)),
+    )
+    const { container } = render(
+      <DataBrowser
+        databaseName="mendix"
+        queryResult={{
+          kind: 'select',
+          columns: ['id'],
+          rows: [['1']],
+          rowCount: 1,
+          truncated: false,
+          durationMs: 1,
+        }}
+      />,
+    )
+    const section = container.querySelector('section.data-browser')!
+    expect(section).not.toHaveClass('is-fullscreen')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Full screen' }))
+    expect(section).toHaveClass('is-fullscreen')
+    expect(screen.getByRole('button', { name: 'Exit full screen' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+
+    fireEvent.keyDown(document, { key: 'Escape' })
+    await waitFor(() => expect(section).not.toHaveClass('is-fullscreen'))
+
+    fireEvent.click(screen.getByRole('button', { name: 'Full screen' }))
+    expect(section).toHaveClass('is-fullscreen')
+    fireEvent.click(screen.getByRole('button', { name: 'Exit full screen' }))
+    expect(section).not.toHaveClass('is-fullscreen')
+  })
+
   it('shows an unresolved SELECT result with CSV/Excel export and no browse mode', async () => {
     vi.stubGlobal(
       'fetch',
@@ -228,6 +265,77 @@ describe('DataBrowser', () => {
       'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
     )
     expect(downloaded!.blob.size).toBeGreaterThan(0)
+  })
+
+  it('exports every row of the result, fetching pages beyond the loaded rows', async () => {
+    const loadedRows = Array.from({ length: 12 }, (_, index) => [
+      String(index + 1),
+      `r${index}`,
+    ])
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      if (String(url) === '/api/console/query') {
+        const body = JSON.parse(String(init?.body)) as { offset?: number }
+        expect(body.offset).toBe(12)
+        return jsonResponse({
+          kind: 'select',
+          columns: ['id', 'name'],
+          rows: [
+            ['13', 'm'],
+            ['14', 'n'],
+          ],
+          rowCount: 2,
+          truncated: false,
+          durationMs: 1,
+        })
+      }
+      return jsonResponse({ error: `unexpected ${String(url)}` }, 500)
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    let downloaded: { blob: Blob; filename: string } | undefined
+    vi.stubGlobal(
+      'URL',
+      Object.assign(URL, {
+        createObjectURL: (blob: Blob) => {
+          downloaded = { blob, filename: '' }
+          return 'blob:mock'
+        },
+        revokeObjectURL: () => undefined,
+      }),
+    )
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
+      this: HTMLAnchorElement,
+    ) {
+      if (downloaded !== undefined) downloaded.filename = this.download
+    })
+
+    render(
+      <DataBrowser
+        databaseName="mendix"
+        queryResult={{
+          kind: 'select',
+          columns: ['id', 'name'],
+          rows: loadedRows,
+          rowCount: 14,
+          truncated: true,
+          durationMs: 9,
+          sql: 'SELECT id, name FROM t',
+        }}
+      />,
+    )
+    expect(await screen.findByText('r0')).toBeInTheDocument()
+    // The second page has not been fetched for the grid yet.
+    expect(screen.queryByText('m')).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Export CSV' }))
+    expect(
+      await screen.findByText(/Exported 14 rows to query-result-.*\.csv\./),
+    ).toBeInTheDocument()
+    const csv = await downloaded!.blob.text()
+    expect(csv).toContain('1,r0')
+    expect(csv).toContain('12,r11')
+    expect(csv).toContain('13,m')
+    expect(csv).toContain('14,n')
   })
 
   it('edits a query result against the queried table and commits to that entity', async () => {
