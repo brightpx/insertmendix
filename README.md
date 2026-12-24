@@ -27,6 +27,39 @@ npm start
 - For a hot-reload dev loop, `npm run dev` still runs the backend on 4000 and Vite
   on 5173 (Vite proxies `/api` to the backend).
 
+### Windows desktop app (Electron)
+
+The same UI and API also ship as a native Windows app (`electron/` +
+`electron-builder.yml`). The main process bundles the backend with esbuild
+(`electron-dist/server.cjs`), starts it in-process on a random loopback port
+(so it never collides with another copy or port 4000), and shows the built
+frontend in a native window - no browser tab or console window needed.
+
+```powershell
+npm run electron:dev            # build + run unpacked from source
+npm run electron:pack           # build release\win-unpacked\insertmendix.exe
+npm run electron:build          # build installer + portable exe in release\
+npm run electron:smoke          # launch source Electron app and probe /api/health + UI
+npm run electron:smoke:packaged # same probe against release\win-unpacked\insertmendix.exe
+```
+
+`electron:build` writes two artifacts under `release\`:
+
+- `insertmendix Setup 0.1.0.exe` - NSIS installer (choose directory, desktop and
+  Start Menu shortcuts)
+- `insertmendix 0.1.0.exe` - portable single-file exe (extracts to temp on run)
+
+Notes:
+
+- Saved connections live in the per-user data folder
+  (`%APPDATA%\insertmendix\connections.json`), separate from the browser/exe
+  version's `data/connections.json` (the packaged Electron app's own data folder).
+- Export CSV/Excel opens a native save dialog defaulting to Downloads; `.sql`
+  uploads use the native file picker. `mxcli` still has to be on `PATH` for the
+  staging import path.
+- The app icon is `electron-assets/icon.ico` (generated from `icon.png`), also used
+  as the favicon.
+
 ## Feature inventory (v1)
 
 ### Connect and entities
@@ -262,6 +295,11 @@ database.
 | `npm test` | Tests in every workspace |
 | `npm run e2e -w frontend` | Playwright end-to-end tests (needs `.env`, see below) |
 | `npm run build` | Type-check/build every workspace |
+| `npm run exe` | Portable browser-server exe (`build/insertmendix.exe`) |
+| `npm run electron:dev` | Electron desktop app from source |
+| `npm run electron:pack` | Unpacked Electron app in `release/win-unpacked/` |
+| `npm run electron:build` | Electron NSIS installer + portable exe in `release/` |
+| `npm run electron:smoke` | Probe the Electron shell via the smoke hook |
 
 Per workspace: `npm run dev -w backend`, `npm test -w backend`, `npm run build -w frontend`, ...
 

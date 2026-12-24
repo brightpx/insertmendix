@@ -1,0 +1,28 @@
+appId: com.insertmendix.desktop
+productName: insertmendix
+directories:
+  output: release
+  buildResources: electron-assets
+files:
+  - electron/main.cjs
+  - electron-dist/server.cjs
+  - electron-assets/icon.png
+  - frontend/dist/**/*
+  - package.json
+asar: true
+win:
+  icon: electron-assets/icon.ico
+  target:
+    - target: nsis
+      arch:
+        - x64
+    - target: portable
+      arch:
+        - x64
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: insertmendix

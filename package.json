@@ -3,6 +3,8 @@
   "version": "0.1.0",
   "private": true,
   "description": "Local web app for generating Mendix object ids and inserting data into a Mendix database",
+  "author": "Possawee Dechsaradecho",
+  "main": "electron/main.cjs",
   "workspaces": [
     "backend",
     "frontend"
@@ -11,6 +13,11 @@
     "dev": "concurrently -n backend,frontend -c blue,magenta \"npm run dev --workspace backend\" \"npm run dev --workspace frontend\"",
     "start": "npm run build && npm run start --workspace backend",
     "exe": "npm run build && node scripts/build-exe.mjs",
+    "electron:dev": "npm run build && node scripts/build-electron.mjs && electron .",
+    "electron:pack": "npm run build && node scripts/build-electron.mjs && electron-builder --win --dir",
+    "electron:build": "npm run build && node scripts/build-electron.mjs && electron-builder --win",
+    "electron:smoke": "node scripts/smoke-electron.mjs",
+    "electron:smoke:packaged": "node scripts/smoke-electron.mjs --exe release/win-unpacked/insertmendix.exe",
     "test": "npm run test --workspaces --if-present",
     "build": "npm run build --workspaces --if-present"
   },
@@ -22,6 +29,8 @@
   "license": "UNLICENSED",
   "devDependencies": {
     "@yao-pkg/pkg": "^6.27.0",
-    "concurrently": "^10.1.0"
+    "concurrently": "^10.1.0",
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0"
   }
 }
