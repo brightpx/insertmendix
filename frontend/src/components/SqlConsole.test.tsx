@@ -22,6 +22,25 @@ describe('computeSqlSuggestions', () => {
     expect(result?.options.map((option) => option.label)).toContain('cc$customer')
   })
 
+  it('ranks tables starting with the fragment first (cc$customer over ca$condo)', () => {
+    const text = 'SELECT * FROM cc'
+    const result = computeSqlSuggestions({
+      text,
+      pos: text.length,
+      entities: [
+        { entityName: 'CA.Condo', tableName: 'ca$condo', specialization: false },
+        { entityName: 'CC.Customer', tableName: 'cc$customer', specialization: false },
+        { entityName: 'CC.Address', tableName: 'cc$address', specialization: false },
+      ],
+      columnsByEntity: new Map(),
+    })
+
+    expect(result?.options.map((option) => option.label)).not.toContain('ca$condo')
+    const customer = result?.options.find((option) => option.label === 'cc$customer')
+    expect(customer?.boost).toBe(100)
+    expect(result?.options[0]?.label).toMatch(/^cc\$/)
+  })
+
   it('suggests columns of the mentioned table in the SELECT list', () => {
     const text = 'SELECT na FROM cc$customer'
     const result = computeSqlSuggestions({

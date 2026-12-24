@@ -1,5 +1,9 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
-import { autocompletion, type CompletionSource } from '@codemirror/autocomplete'
+import {
+  acceptCompletion,
+  autocompletion,
+  type CompletionSource,
+} from '@codemirror/autocomplete'
 import {
   sql as sqlLanguage,
   keywordCompletionSource,
@@ -7,9 +11,9 @@ import {
   PostgreSQL,
   type SQLDialect,
 } from '@codemirror/lang-sql'
-import { Compartment, EditorState, type Extension } from '@codemirror/state'
+import { Compartment, EditorState, Prec, type Extension } from '@codemirror/state'
 import { HighlightStyle, syntaxHighlighting } from '@codemirror/language'
-import { EditorView, placeholder } from '@codemirror/view'
+import { EditorView, keymap, placeholder } from '@codemirror/view'
 import { tags } from '@lezer/highlight'
 import { basicSetup } from 'codemirror'
 import {
@@ -179,10 +183,15 @@ export function SqlConsole({
         explicit: context.explicit,
       })
       if (suggestion === null) return null
+      // Only reuse these options for the exact fragment they were computed
+      // for; any other text re-queries the source so ranking stays current
+      // (otherwise CodeMirror filters the cached list fuzzily and e.g.
+      // "ca$condo" can outrank "cc$customer" for the fragment "cc").
+      const matched = text.slice(suggestion.from, pos)
       return {
         from: suggestion.from,
         options: suggestion.options,
-        validFor: /^[\w$]*$/,
+        validFor: new RegExp(`^${matched.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`),
       }
     }
   }, [])
@@ -209,6 +218,17 @@ export function SqlConsole({
         extensions: [
           basicSetup,
           syntaxHighlighting(midnightHighlight),
+          // Tab accepts the current completion while the popup is open; with
+          // no popup open it falls through to the default indent behaviour.
+          Prec.high(
+            keymap.of([
+              {
+                key: 'Tab',
+                run: acceptCompletion,
+                preventDefault: true,
+              },
+            ]),
+          ),
           languageCompartment.current.of(languageExtensions()),
           placeholder('SELECT * FROM ...'),
           EditorView.contentAttributes.of({

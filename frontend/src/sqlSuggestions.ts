@@ -80,7 +80,13 @@ function tableCompletions(
       label: entity.tableName,
       detail: entity.entityName,
       type: 'type',
-      boost: 5,
+      // Prefix matches outrank substring matches so typing "cc" puts
+      // cc$customer above fuzzy matches like ca$condo (cached filtering).
+      boost: entity.tableName.toLowerCase().startsWith(needle)
+        ? 100
+        : entity.entityName.toLowerCase().startsWith(needle)
+          ? 60
+          : 10,
     }))
 }
 
