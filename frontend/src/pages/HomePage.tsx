@@ -14,10 +14,12 @@ import {
 import { BulkImportPanel } from '../components/BulkImportPanel'
 import { ConnectionPanel } from '../components/ConnectionPanel'
 import { ConnectionSidebar } from '../components/ConnectionSidebar'
+import { DataBrowser } from '../components/DataBrowser'
 import { InsertPanel } from '../components/InsertPanel'
 import { PatchPanel } from '../components/PatchPanel'
 import { PatchSqlPanel } from '../components/PatchSqlPanel'
 import { RowsEditor } from '../components/RowsEditor'
+import { SqlConsole } from '../components/SqlConsole'
 import type { AttributeMeta, RowDraft } from '../types'
 import {
   emptyConnection,
@@ -94,7 +96,10 @@ function loadLegacyConnections(): SavedConnection[] {
  * entity's attributes, the rows being edited and the system user id - so a new
  * connection or entity always starts from an empty editor.
  */
+type Workspace = 'insert' | 'data' | 'sql'
+
 export function HomePage() {
+  const [workspace, setWorkspace] = useState<Workspace>('insert')
   const [databaseName, setDatabaseName] = useState('')
   const [selectedEntity, setSelectedEntity] = useState('')
   const [attributes, setAttributes] = useState<AttributeMeta[]>([])
@@ -358,75 +363,123 @@ export function HomePage() {
   }
 
   return (
-    <div className="home-layout">
-      <ConnectionSidebar
-        savedConnections={savedConnections}
-        activeName={activeConnectionName}
-        entities={entities}
-        selectedEntity={selectedEntity}
-        onAddConnection={handleAddConnection}
-        onEdit={handleEditSaved}
-        onConnectNow={handleConnectSaved}
-        onRemove={handleRemoveSaved}
-        onSelectEntity={handleEntitySelected}
-      />
-      <main className="home-page">
-        <header className="page-header">
-          <h1>insertmendix</h1>
-          <p>Connect to a Mendix database and pick an entity to work with.</p>
-        </header>
-        <ConnectionPanel
-          onConnected={handleConnected}
-          onEntitySelected={handleEntitySelected}
-          onEntitiesChange={setEntities}
-          showForm={connectionOpen}
-          onCancelAdd={handleCancelAdd}
-          asModal
+    <div className="app-shell">
+      <header className="app-topbar">
+        <span className="app-brand">insertmendix</span>
+        <nav className="app-menu" aria-label="Main menu">
+          <button
+            type="button"
+            className={workspace === 'insert' ? 'is-active' : ''}
+            aria-pressed={workspace === 'insert'}
+            onClick={() => setWorkspace('insert')}
+          >
+            Insert
+          </button>
+          <button
+            type="button"
+            className={workspace === 'data' ? 'is-active' : ''}
+            aria-pressed={workspace === 'data'}
+            onClick={() => setWorkspace('data')}
+          >
+            Data Browser
+          </button>
+          <button
+            type="button"
+            className={workspace === 'sql' ? 'is-active' : ''}
+            aria-pressed={workspace === 'sql'}
+            onClick={() => setWorkspace('sql')}
+          >
+            SQL Console
+          </button>
+        </nav>
+      </header>
+      <div className="home-layout">
+        <ConnectionSidebar
           savedConnections={savedConnections}
-          onSavedConnectionsChange={setSavedConnections}
-          applyRequest={applyRequest}
-          editingName={editingName}
-          onTestSucceeded={handleAutoSave}
+          activeName={activeConnectionName}
+          entities={entities}
+          selectedEntity={selectedEntity}
+          onAddConnection={handleAddConnection}
+          onEdit={handleEditSaved}
+          onConnectNow={handleConnectSaved}
+          onRemove={handleRemoveSaved}
+          onSelectEntity={handleEntitySelected}
         />
-
-      {selectedEntity !== '' && (
-        <PatchPanel entity={selectedEntity} databaseName={databaseName} />
-      )}
-
-      {databaseName !== '' && <PatchSqlPanel databaseName={databaseName} />}
-
-      {detailError !== '' && (
-        <section className="panel" aria-label="Entity error">
-          <p className="error-message" role="alert">
-            {detailError}
-          </p>
-        </section>
-      )}
-
-      {selectedEntity !== '' && (
-        <>
-          <RowsEditor
-            attributes={attributes}
-            associations={associations}
-            rows={rows}
-            onChange={setRows}
+        <main className="home-page">
+          <ConnectionPanel
+            onConnected={handleConnected}
+            onEntitySelected={handleEntitySelected}
+            onEntitiesChange={setEntities}
+            showForm={connectionOpen}
+            onCancelAdd={handleCancelAdd}
+            asModal
+            savedConnections={savedConnections}
+            onSavedConnectionsChange={setSavedConnections}
+            applyRequest={applyRequest}
+            editingName={editingName}
+            onTestSucceeded={handleAutoSave}
           />
-          <InsertPanel
-            entity={selectedEntity}
-            attributes={attributes}
-            rows={rows}
-            databaseName={databaseName}
-            systemUserId={systemUserId}
-          />
-          <BulkImportPanel
-            key={selectedEntity}
-            entity={selectedEntity}
-            databaseName={databaseName}
-            systemUserId={systemUserId}
-          />
-          </>
-        )}
-      </main>
+
+          {workspace === 'insert' && (
+            <>
+              <header className="page-header">
+                <h1>insertmendix</h1>
+                <p>Connect to a Mendix database and pick an entity to work with.</p>
+              </header>
+
+              {selectedEntity !== '' && (
+                <PatchPanel entity={selectedEntity} databaseName={databaseName} />
+              )}
+
+              {databaseName !== '' && <PatchSqlPanel databaseName={databaseName} />}
+
+              {detailError !== '' && (
+                <section className="panel" aria-label="Entity error">
+                  <p className="error-message" role="alert">
+                    {detailError}
+                  </p>
+                </section>
+              )}
+
+              {selectedEntity !== '' && (
+                <>
+                  <RowsEditor
+                    attributes={attributes}
+                    associations={associations}
+                    rows={rows}
+                    onChange={setRows}
+                  />
+                  <InsertPanel
+                    entity={selectedEntity}
+                    attributes={attributes}
+                    rows={rows}
+                    databaseName={databaseName}
+                    systemUserId={systemUserId}
+                  />
+                  <BulkImportPanel
+                    key={selectedEntity}
+                    entity={selectedEntity}
+                    databaseName={databaseName}
+                    systemUserId={systemUserId}
+                  />
+                </>
+              )}
+            </>
+          )}
+
+          {workspace === 'data' && (
+            <DataBrowser
+              key={selectedEntity}
+              entity={selectedEntity}
+              entities={entities}
+              onSelectEntity={handleEntitySelected}
+              databaseName={databaseName}
+            />
+          )}
+
+          {workspace === 'sql' && <SqlConsole databaseName={databaseName} />}
+        </main>
+      </div>
     </div>
   )
 }

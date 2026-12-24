@@ -435,6 +435,23 @@ describe('HomePage', () => {
     expect(await screen.findByRole('button', { name: 'Connect now' })).toBeInTheDocument()
   })
 
+  it('switches between the Insert, Data Browser and SQL Console menus', () => {
+    mockFetch({})
+    render(<HomePage />)
+
+    expect(screen.getByRole('heading', { name: 'insertmendix' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Data Browser' }))
+    expect(screen.getByRole('heading', { name: 'Data Browser' })).toBeInTheDocument()
+    expect(screen.getByText('Connect to a database first.')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'SQL Console' }))
+    expect(screen.getByRole('heading', { name: 'SQL Console' })).toBeInTheDocument()
+    expect(screen.getByText('Connect to a database first.')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Insert' }))
+    expect(screen.getByRole('heading', { name: 'insertmendix' })).toBeInTheDocument()
+  })
+
   it('closes the connection popup with Cancel, the close button, backdrop and Escape', () => {
     mockFetch({})
     render(<HomePage />)

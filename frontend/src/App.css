@@ -674,3 +674,212 @@ input::placeholder {
   font-size: 12px;
   padding: 4px 8px;
 }
+
+.app-shell {
+  min-height: 100svh;
+}
+
+.app-topbar {
+  max-width: 1180px;
+  width: 100%;
+  margin: 0 auto;
+  padding: 16px 1rem 0;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.app-brand {
+  color: var(--text-h);
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: -0.3px;
+}
+
+.app-menu {
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  background: var(--panel-bg);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
+.app-menu button {
+  font-size: 13px;
+  padding: 6px 14px;
+  border-radius: 7px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text);
+}
+
+.app-menu button.is-active {
+  background: var(--accent-bg);
+  border-color: var(--accent-border);
+  color: var(--text-h);
+}
+
+.data-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.data-table-picker {
+  margin-bottom: 0;
+  min-width: 240px;
+  max-width: 360px;
+}
+
+.data-search {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  flex: 1;
+  min-width: 280px;
+}
+
+.data-search .form-field {
+  margin-bottom: 0;
+  flex: 1;
+}
+
+.data-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.data-table {
+  border-collapse: collapse;
+  width: max-content;
+  min-width: 100%;
+  font-size: 12px;
+}
+
+.data-table th,
+.data-table td {
+  border-bottom: 1px solid var(--border);
+  padding: 5px 8px;
+  text-align: left;
+  vertical-align: middle;
+}
+
+.data-table th {
+  vertical-align: bottom;
+  white-space: nowrap;
+}
+
+.data-sort {
+  display: inline-flex;
+  gap: 2px;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--text-h);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.data-type {
+  display: block;
+  margin-top: 2px;
+  color: var(--text);
+  font-size: 10px;
+  font-weight: 400;
+}
+
+.data-table input {
+  font: inherit;
+  font-size: 12px;
+  padding: 3px 5px;
+  min-width: 80px;
+  max-width: 200px;
+}
+
+.data-row-actions {
+  white-space: nowrap;
+}
+
+.data-row-actions button {
+  font-size: 11px;
+  padding: 3px 8px;
+  margin-right: 4px;
+}
+
+.data-new-row td {
+  background: rgba(56, 189, 248, 0.07);
+}
+
+.cell-null {
+  color: #64748f;
+  font-size: 11px;
+  font-style: italic;
+}
+
+.console-query-field {
+  max-width: none;
+}
+
+.sql-editor {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 10px;
+  font-family: var(--mono);
+  font-size: 13px;
+  resize: vertical;
+}
+
+.console-actions {
+  display: flex;
+  align-items: flex-end;
+  gap: 16px;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+}
+
+.console-confirm-field {
+  margin-bottom: 0;
+  flex: 1;
+  min-width: 240px;
+  max-width: 420px;
+}
+
+.console-result td {
+  max-width: 360px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.console-download {
+  margin-top: 8px;
+}
+
+.data-toolbar button {
+  font: inherit;
+  font-size: 12px;
+  padding: 5px 10px;
+}
+
+.data-cell.is-editable {
+  cursor: pointer;
+}
+
+.data-cell.is-editable:hover {
+  background: rgba(56, 189, 248, 0.08);
+}
+
+.data-cell.is-dirty {
+  background: rgba(245, 158, 11, 0.16);
+  box-shadow: inset 0 0 0 1px rgba(245, 158, 11, 0.45);
+}
+
+.data-cell input {
+  width: 100%;
+  box-sizing: border-box;
+}

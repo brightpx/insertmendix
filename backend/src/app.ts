@@ -3,6 +3,7 @@ import path from 'node:path';
 import express from 'express';
 import { createBulkRouter } from './api/bulkRoutes';
 import { createConnectionRouter, type ConnectFactory } from './api/connectionRoutes';
+import { createConsoleRouter } from './api/consoleRoutes';
 import { createInsertRouter } from './api/insertRoutes';
 import { createPatchRouter } from './api/patchRoutes';
 import { createSavedConnectionRouter } from './api/savedConnectionRoutes';
@@ -88,6 +89,7 @@ export function createApp(options: AppOptions = {}): express.Express {
   app.use('/api', createBulkRouter({ sessions, queue: insertQueue }));
   app.use('/api', createPatchRouter({ sessions }));
   app.use('/api', createSqlPatchRouter({ sessions }));
+  app.use('/api', createConsoleRouter({ sessions }));
   app.use(
     '/api',
     createStagingRouter({ connect: options.connect ?? connectToMendixDb, exec: options.exec }),

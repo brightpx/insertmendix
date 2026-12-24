@@ -578,3 +578,119 @@ export function getPatchSqlRunJob(jobId: string): Promise<ProgressJobSnapshot<Sq
     `/sql/patch/run/queue/${encodeURIComponent(jobId)}`,
   )
 }
+
+/** One physical column of a table in the Data Browser. */
+export interface ConsoleColumn {
+  name: string
+  dataType: string
+  nullable: boolean
+  primaryKey: boolean
+}
+
+export interface ConsoleTable {
+  entity: string
+  table: string
+  columns: ConsoleColumn[]
+  primaryKeys: string[]
+}
+
+export interface ConsoleRowsPage extends ConsoleTable {
+  page: number
+  pageSize: number
+  total: number
+  rows: Record<string, string | null>[]
+}
+
+export interface ConsoleRowKey {
+  [column: string]: string
+}
+
+/** Reads a table's physical columns and primary key. */
+export function getConsoleTable(entity: string): Promise<ConsoleTable> {
+  return request<ConsoleTable>('/console/table', {
+    method: 'POST',
+    body: JSON.stringify({ entity }),
+  })
+}
+
+/** Reads one page of rows, optionally sorted and filtered across all columns. */
+export function getConsoleRows(
+  entity: string,
+  options: { page?: number; pageSize?: number; sort?: string; dir?: 'asc' | 'desc'; search?: string } = {},
+): Promise<ConsoleRowsPage> {
+  return request<ConsoleRowsPage>('/console/rows', {
+    method: 'POST',
+    body: JSON.stringify({ entity, ...options }),
+  })
+}
+
+/** Updates one row, identified by its primary key values. */
+export function updateConsoleRow(
+  entity: string,
+  key: ConsoleRowKey,
+  changes: Record<string, string>,
+): Promise<{ updated: number }> {
+  return request<{ updated: number }>('/console/row/update', {
+    method: 'POST',
+    body: JSON.stringify({ entity, key, changes }),
+  })
+}
+
+/** Inserts one row from column values (empty values are left out). */
+export function insertConsoleRow(
+  entity: string,
+  values: Record<string, string>,
+): Promise<{ inserted: number }> {
+  return request<{ inserted: number }>('/console/row/insert', {
+    method: 'POST',
+    body: JSON.stringify({ entity, values }),
+  })
+}
+
+/** Deletes one row, identified by its primary key values. */
+export function deleteConsoleRow(
+  entity: string,
+  key: ConsoleRowKey,
+): Promise<{ deleted: number }> {
+  return request<{ deleted: number }>('/console/row/delete', {
+    method: 'POST',
+    body: JSON.stringify({ entity, key }),
+  })
+}
+
+export interface ConsoleQueryResult {
+  kind: 'select' | 'write'
+  columns?: string[]
+  rows?: (string | null)[][]
+  rowCount?: number
+  truncated?: boolean
+  affected?: number
+  durationMs: number
+}
+
+/** Runs one SQL statement; writes need the connected database's name typed. */
+export function runConsoleQuery(
+  sql: string,
+  confirmDatabaseName?: string,
+): Promise<ConsoleQueryResult> {
+  return request<ConsoleQueryResult>('/console/query', {
+    method: 'POST',
+    body: JSON.stringify({
+      sql,
+      ...(confirmDatabaseName === undefined || confirmDatabaseName === ''
+        ? {}
+        : { confirmDatabaseName }),
+    }),
+  })
+}
+
+/** Commits several rows' staged cell changes in one backend transaction. */
+export function commitConsoleChanges(
+  entity: string,
+  updates: { key: ConsoleRowKey; changes: Record<string, string> }[],
+): Promise<{ updated: number; cells: number }> {
+  return request<{ updated: number; cells: number }>('/console/commit', {
+    method: 'POST',
+    body: JSON.stringify({ entity, updates }),
+  })
+}

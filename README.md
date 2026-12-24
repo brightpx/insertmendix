@@ -62,6 +62,17 @@ npm start
 - Connection credentials are held in memory by the backend for the session and are
   never written to disk or logged there.
 
+### Data Browser and SQL Console (separate menus)
+
+- **Data Browser**: pick any table, page through rows (25/page), search across all
+  columns, sort by clicking a column, **Edit** a row inline, **Add row**, and
+  **Delete** with confirmation. Tables without a primary key are read-only;
+  values are sent as parameters and identifiers come from metadata.
+- **SQL Console**: run SELECT queries and view results (first 1,000 rows) with
+  duration and CSV download; write statements (INSERT/UPDATE/DELETE/DDL) require
+  typing the connected database's name first and run in a transaction.
+- Both use the existing connection session and support PostgreSQL and SQL Server.
+
 ### Rows editor
 
 - One typed column per attribute: text (with the attribute's max length), number,

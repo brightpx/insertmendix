@@ -1,0 +1,149 @@
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { DataBrowser } from './DataBrowser'
+
+function jsonResponse(body: unknown, status = 200): Response {
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    json: async () => body,
+  } as Response
+}
+
+const columns = [
+  { name: 'id', dataType: 'bigint', nullable: false, primaryKey: true },
+  { name: 'name', dataType: 'nvarchar', nullable: true, primaryKey: false },
+]
+
+const entities = [
+  { entityName: 'MyModule.Customer', tableName: 'customer', specialization: false },
+]
+
+describe('DataBrowser', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('edits by clicking a cell, commits all changes and confirms a delete', async () => {
+    let name = 'Ada'
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      const path = String(url)
+      const body = init?.body === undefined ? {} : (JSON.parse(String(init.body)) as Record<string, unknown>)
+      if (path === '/api/console/rows') {
+        return jsonResponse({
+          entity: 'MyModule.Customer',
+          table: 'customer',
+          columns,
+          primaryKeys: ['id'],
+          page: 1,
+          pageSize: 25,
+          total: 1,
+          rows: [{ id: '1', name }],
+        })
+      }
+      if (path === '/api/console/commit') {
+        const updates = body.updates as { changes: { name?: string } }[]
+        name = updates[0]?.changes.name ?? name
+        return jsonResponse({ updated: 1, cells: 1 })
+      }
+      if (path === '/api/console/row/delete') return jsonResponse({ deleted: 1 })
+      return jsonResponse({ error: `unexpected ${path}` }, 500)
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    render(
+      <DataBrowser
+        entity="MyModule.Customer"
+        entities={entities}
+        onSelectEntity={vi.fn()}
+        databaseName="mendix"
+      />,
+    )
+
+    expect(await screen.findByText('Ada')).toBeInTheDocument()
+    expect(screen.getByText(/1 row/)).toBeInTheDocument()
+
+    // Clicking the cell turns it into an input; the edit is staged, not saved yet.
+    fireEvent.click(screen.getByText('Ada'))
+    const input = screen.getByLabelText('name row 1')
+    expect(input).toHaveValue('Ada')
+    fireEvent.change(input, { target: { value: 'Ada2' } })
+    expect(screen.getByText(/1 unsaved cell change/)).toBeInTheDocument()
+    expect(name).toBe('Ada')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Commit changes' }))
+
+    expect(
+      await screen.findByText('Committed 1 cell change across 1 row.'),
+    ).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByText('Ada2')).toBeInTheDocument())
+    const commitCall = fetchMock.mock.calls.find(([url]) => String(url) === '/api/console/commit')
+    expect(JSON.parse(String((commitCall![1] as RequestInit).body))).toEqual({
+      entity: 'MyModule.Customer',
+      updates: [{ key: { id: '1' }, changes: { name: 'Ada2' } }],
+    })
+
+    // Clicking another cell and changing it, then Discard changes, reverts it.
+    fireEvent.click(screen.getByText('Ada2'))
+    fireEvent.change(screen.getByLabelText('name row 1'), { target: { value: 'Temp' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Discard changes' }))
+    expect(screen.getByText('Ada2')).toBeInTheDocument()
+    expect(screen.queryByText('Temp')).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm delete' }))
+    await waitFor(() => {
+      const deleteCall = fetchMock.mock.calls.find(
+        ([url]) => String(url) === '/api/console/row/delete',
+      )
+      expect(deleteCall).toBeDefined()
+    })
+  })
+
+  it('inserts a new row from the new-row inputs', async () => {
+    const fetchMock = vi.fn(async (url: string, _init?: RequestInit) => {
+      const path = String(url)
+      if (path === '/api/console/rows') {
+        return jsonResponse({
+          entity: 'MyModule.Customer',
+          table: 'customer',
+          columns,
+          primaryKeys: ['id'],
+          page: 1,
+          pageSize: 25,
+          total: 0,
+          rows: [],
+        })
+      }
+      if (path === '/api/console/row/insert') return jsonResponse({ inserted: 1 })
+      return jsonResponse({ error: `unexpected ${path}` }, 500)
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    render(
+      <DataBrowser
+        entity="MyModule.Customer"
+        entities={entities}
+        onSelectEntity={vi.fn()}
+        databaseName="mendix"
+      />,
+    )
+
+    expect(await screen.findByText('No rows found.')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Add row' }))
+    fireEvent.change(screen.getByLabelText('id new row'), { target: { value: '9' } })
+    fireEvent.change(screen.getByLabelText('name new row'), { target: { value: 'New' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+
+    await waitFor(() => {
+      const insertCall = fetchMock.mock.calls.find(
+        ([url]) => String(url) === '/api/console/row/insert',
+      )
+      expect(insertCall).toBeDefined()
+      expect(JSON.parse(String((insertCall![1] as RequestInit).body))).toEqual({
+        entity: 'MyModule.Customer',
+        values: { id: '9', name: 'New' },
+      })
+    })
+  })
+})
