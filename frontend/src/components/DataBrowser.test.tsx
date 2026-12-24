@@ -146,4 +146,73 @@ describe('DataBrowser', () => {
       })
     })
   })
+
+  it('exports every filtered row to CSV across pages with download progress', async () => {
+    const allRows = Array.from({ length: 250 }, (_, index) => ({
+      id: String(index + 1),
+      name: `r${index}`,
+    }))
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      if (String(url) !== '/api/console/rows') {
+        return jsonResponse({ error: `unexpected ${String(url)}` }, 500)
+      }
+      const body = JSON.parse(String(init?.body)) as { page: number; pageSize: number }
+      const start = (body.page - 1) * body.pageSize
+      return jsonResponse({
+        entity: 'MyModule.Customer',
+        table: 'customer',
+        columns,
+        primaryKeys: ['id'],
+        page: body.page,
+        pageSize: body.pageSize,
+        total: allRows.length,
+        rows: allRows.slice(start, start + body.pageSize),
+      })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    let downloaded: { blob: Blob; filename: string } | undefined
+    vi.stubGlobal(
+      'URL',
+      Object.assign(URL, {
+        createObjectURL: (blob: Blob) => {
+          downloaded = { blob, filename: '' }
+          return 'blob:mock'
+        },
+        revokeObjectURL: () => undefined,
+      }),
+    )
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
+      this: HTMLAnchorElement,
+    ) {
+      if (downloaded !== undefined) downloaded.filename = this.download
+    })
+
+    render(
+      <DataBrowser
+        entity="MyModule.Customer"
+        entities={entities}
+        onSelectEntity={vi.fn()}
+        databaseName="mendix"
+      />,
+    )
+
+    expect(await screen.findByText('r0')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Export Excel' })).toBeEnabled()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Export CSV' }))
+
+    expect(await screen.findByText(/Exported 250 rows to customer-.*\.csv\./)).toBeInTheDocument()
+    expect(downloaded?.filename).toMatch(/^customer-.*\.csv$/)
+    const csv = await downloaded!.blob.text()
+    expect(csv).toContain('id,name')
+    expect(csv).toContain('1,r0')
+    expect(csv).toContain('250,r249')
+
+    const exportPages = fetchMock.mock.calls
+      .filter(([url]) => String(url) === '/api/console/rows')
+      .map(([, init]) => JSON.parse(String((init as RequestInit).body)) as { page: number; pageSize: number })
+      .filter((body) => body.pageSize === 200)
+    expect(exportPages.map((body) => body.page)).toEqual([1, 2])
+  })
 })

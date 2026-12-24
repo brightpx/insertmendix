@@ -79,7 +79,10 @@ component and the existing connection session (PostgreSQL and SQL Server):
   all columns, sort by clicking a column, click cells to stage edits and
   **Commit changes** (or **Discard changes**), **Add row**, and **Delete** with
   confirmation. Tables without a primary key are read-only; values are sent
-  as parameters and identifiers come from metadata.
+  as parameters and identifiers come from metadata. **Export CSV** / **Export
+  Excel** download every row matching the current search/sort (fetched page by
+  page with a rows progress bar), generated in the browser with SheetJS
+  (`xlsx`, lazy-loaded only when exporting).
 
 ### Rows editor
 

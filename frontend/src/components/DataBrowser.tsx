@@ -7,6 +7,7 @@ import {
   type ConsoleRowsPage,
   type EntitySummary,
 } from '../api/client'
+import { BusyButton } from './BusyButton'
 import { Icon } from './Icon'
 import { ResultGrid } from './ResultGrid'
 import { Pager } from './Pager'
@@ -62,6 +63,9 @@ export function DataBrowser({ entity, entities, onSelectEntity, databaseName }: 
   const [reloadKey, setReloadKey] = useState(0)
   const [loading, setLoading] = useState(false)
   const [saving, setSaving] = useState(false)
+  const [exporting, setExporting] = useState<'csv' | 'xlsx' | ''>('')
+  const [exportProgress, setExportProgress] = useState({ value: 0, max: 1 })
+  const [exportNotice, setExportNotice] = useState('')
   const [error, setError] = useState('')
   const [commitNotice, setCommitNotice] = useState('')
 
@@ -192,6 +196,84 @@ export function DataBrowser({ entity, entities, onSelectEntity, databaseName }: 
 
   const stagedRows = Object.values(staged)
   const stagedCount = stagedRows.reduce((total, entry) => total + Object.keys(entry.changes).length, 0)
+
+  /** Fetches every row matching the current search/sort, page by page. */
+  async function fetchAllExportRows(): Promise<{
+    columns: string[]
+    rows: (string | null)[][]
+    total: number
+  }> {
+    if (data === null) return { columns: [], rows: [], total: 0 }
+    const columns = data.columns.map((column) => column.name)
+    const rows: (string | null)[][] = []
+    let fetched = 0
+    let total = data.total
+    setExportProgress({ value: 0, max: Math.max(total, 1) })
+    for (let nextPage = 1; ; nextPage += 1) {
+      const pageData = await getConsoleRows(entity, {
+        page: nextPage,
+        pageSize: 200,
+        ...(sort === '' ? {} : { sort, dir }),
+        ...(search === '' ? {} : { search }),
+      })
+      total = pageData.total
+      for (const row of pageData.rows) {
+        rows.push(columns.map((name) => row[name] ?? null))
+      }
+      fetched += pageData.rows.length
+      setExportProgress({ value: fetched, max: Math.max(total, 1) })
+      if (fetched >= total || pageData.rows.length === 0) break
+    }
+    return { columns, rows, total }
+  }
+
+  /**
+   * Exports the current view (search/sort applied) to CSV or Excel with
+   * SheetJS, loaded lazily so the main bundle stays small.
+   */
+  async function handleExport(kind: 'csv' | 'xlsx') {
+    if (data === null) return
+    setExporting(kind)
+    setError('')
+    setExportNotice('')
+    try {
+      const { columns, rows, total } = await fetchAllExportRows()
+      const XLSX = await import('xlsx')
+      const worksheet = XLSX.utils.aoa_to_sheet([columns, ...rows])
+      const workbook = XLSX.utils.book_new()
+      XLSX.utils.book_append_sheet(workbook, worksheet, 'Data')
+      const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')
+      const filename = `${data.table}-${stamp}.${kind}`
+      if (kind === 'csv') {
+        const csv = `\uFEFF${XLSX.utils.sheet_to_csv(worksheet)}`
+        downloadBlob(new Blob([csv], { type: 'text/csv;charset=utf-8' }), filename)
+      } else {
+        const bytes = XLSX.write(workbook, { type: 'array', bookType: 'xlsx' }) as ArrayBuffer
+        downloadBlob(
+          new Blob([bytes], {
+            type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+          }),
+          filename,
+        )
+      }
+      setExportNotice(`Exported ${total} ${total === 1 ? 'row' : 'rows'} to ${filename}.`)
+    } catch (exportError) {
+      setError(errorMessage(exportError))
+    } finally {
+      setExporting('')
+    }
+  }
+
+  function downloadBlob(blob: Blob, filename: string) {
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = filename
+    document.body.appendChild(link)
+    link.click()
+    link.remove()
+    setTimeout(() => URL.revokeObjectURL(url), 1000)
+  }
 
   async function commitChanges() {
     if (stagedRows.length === 0) return
@@ -357,6 +439,28 @@ export function DataBrowser({ entity, entities, onSelectEntity, databaseName }: 
             <Icon name="refresh" />
             Refresh
           </button>
+          <BusyButton
+            type="button"
+            onClick={() => void handleExport('csv')}
+            disabled={data === null || exporting !== ''}
+            busy={exporting === 'csv'}
+            progress={exportProgress}
+            progressLabel="Export CSV progress"
+          >
+            <Icon name="download" />
+            {exporting === 'csv' ? 'Exporting...' : 'Export CSV'}
+          </BusyButton>
+          <BusyButton
+            type="button"
+            onClick={() => void handleExport('xlsx')}
+            disabled={data === null || exporting !== ''}
+            busy={exporting === 'xlsx'}
+            progress={exportProgress}
+            progressLabel="Export Excel progress"
+          >
+            <Icon name="table" />
+            {exporting === 'xlsx' ? 'Exporting...' : 'Export Excel'}
+          </BusyButton>
         </div>
       </div>
 
@@ -374,6 +478,11 @@ export function DataBrowser({ entity, entities, onSelectEntity, databaseName }: 
       {commitNotice !== '' && (
         <p className="result-message" role="status">
           {commitNotice}
+        </p>
+      )}
+      {exportNotice !== '' && (
+        <p className="result-message" role="status">
+          {exportNotice}
         </p>
       )}
 
