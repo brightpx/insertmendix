@@ -1670,3 +1670,19 @@ textarea:focus {
   flex: none;
   width: 100%;
 }
+
+/* Footer embedded in the Data Browser card: sticks to the card's bottom
+   edge while the page scrolls through its rows. */
+.data-browser {
+  padding-bottom: 20px;
+}
+
+.data-footer {
+  position: sticky;
+  bottom: 12px;
+  left: auto;
+  right: auto;
+  width: auto;
+  max-width: none;
+  margin: 14px 0 0;
+}

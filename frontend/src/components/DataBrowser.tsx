@@ -594,11 +594,7 @@ export function DataBrowser({
         )}`
       : ''
 
-  // The footer is rendered outside the transformed .panel section below:
-  // a transformed ancestor would make position:fixed anchor to the panel
-  // instead of the viewport, so it would scroll away with the rows.
   return (
-    <>
     <section className="panel data-browser">
       <h2>Data Browser</h2>
       <p className="insert-hint">
@@ -1054,7 +1050,6 @@ export function DataBrowser({
           <div ref={sentinelRef} className="infinite-sentinel" aria-hidden="true" />
         </>
       )}
-    </section>
 
       {(queryMode || data !== null) && (
         <div className="data-footer" role="status">
@@ -1098,6 +1093,6 @@ export function DataBrowser({
           </div>
         </div>
       )}
-    </>
+    </section>
   )
 }
