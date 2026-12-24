@@ -244,6 +244,35 @@ describe('SqlConsole', () => {
     })
   })
 
+  it('runs the query on Ctrl+Enter', async () => {
+    const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) =>
+      jsonResponse({
+        kind: 'select',
+        columns: ['id'],
+        rows: [['1']],
+        rowCount: 1,
+        truncated: false,
+        durationMs: 2,
+      }),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+
+    render(
+      <SqlConsole
+        databaseName="mendix"
+        entities={entities}
+        dialect="sqlserver"
+        initialSql="SELECT id FROM [customer]"
+      />,
+    )
+
+    fireEvent.keyDown(screen.getByLabelText('SQL query'), { key: 'Enter', ctrlKey: true })
+
+    expect(await screen.findByText(/1 row in 2 ms/)).toBeInTheDocument()
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit]
+    expect(JSON.parse(String(init.body))).toEqual({ sql: 'SELECT id FROM [customer]' })
+  })
+
   it('runs only the highlighted selection when text is selected', () => {
     const text = "SELECT * FROM cc$customer WHERE fullname LIKE '%a%'\nSELECT * FROM cc$address"
     const firstLineEnd = text.indexOf('\n')

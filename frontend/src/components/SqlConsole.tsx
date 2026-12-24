@@ -1,4 +1,11 @@
-import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import {
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type MouseEvent as ReactMouseEvent,
+} from 'react'
 import {
   acceptCompletion,
   autocompletion,
@@ -122,6 +129,7 @@ export interface SqlConsoleTab {
 }
 
 const SQL_TABS_STORAGE_KEY = 'insertmendix.sqlConsole.tabs.v1'
+const EDITOR_HEIGHT_KEY = 'insertmendix.sqlEditorHeight.v1'
 
 function newSqlTabId(): string {
   return typeof crypto !== 'undefined' && 'randomUUID' in crypto
@@ -199,9 +207,18 @@ export function SqlConsole({
   const [hasSelection, setHasSelection] = useState(false)
   const [error, setError] = useState('')
   const [running, setRunning] = useState(false)
+  const [editorHeight, setEditorHeight] = useState<number | null>(() => {
+    try {
+      const saved = Number(localStorage.getItem(EDITOR_HEIGHT_KEY))
+      return Number.isFinite(saved) && saved >= 72 && saved <= 640 ? saved : null
+    } catch {
+      return null
+    }
+  })
 
   const containerRef = useRef<HTMLDivElement | null>(null)
   const viewRef = useRef<EditorView | null>(null)
+  const handleRunRef = useRef<(() => Promise<void>) | null>(null)
   const sqlRef = useRef(initialTabSql)
   const activeTabIdRef = useRef(activeTabId)
   const languageCompartment = useRef(new Compartment())
@@ -211,6 +228,16 @@ export function SqlConsole({
   useEffect(() => {
     entitiesRef.current = entities
   }, [entities])
+
+  // Remember the resized editor height across reloads.
+  useEffect(() => {
+    if (editorHeight === null) return
+    try {
+      localStorage.setItem(EDITOR_HEIGHT_KEY, String(editorHeight))
+    } catch {
+      // Storage unavailable: resizing still works for this session.
+    }
+  }, [editorHeight])
 
   // Tabs autosave on every change (including every keystroke via the editor
   // listener below), so a refresh or workspace switch loses nothing.
@@ -313,6 +340,14 @@ export function SqlConsole({
                 key: 'Tab',
                 run: acceptCompletion,
                 preventDefault: true,
+              },
+              {
+                // Ctrl/Cmd+Enter runs the query (or the highlighted selection).
+                key: 'Mod-Enter',
+                run: () => {
+                  void handleRunRef.current?.()
+                  return true
+                },
               },
             ]),
           ),
@@ -423,6 +458,26 @@ export function SqlConsole({
     }
   }
 
+  /** Drag (or arrow keys) on the handle below the editor resizes its height. */
+  function startEditorResize(event: ReactMouseEvent<HTMLDivElement>) {
+    event.preventDefault()
+    const startY = event.clientY
+    const startHeight = containerRef.current?.getBoundingClientRect().height ?? 150
+    const onMove = (moveEvent: MouseEvent) => {
+      const next = Math.min(
+        640,
+        Math.max(72, startHeight + moveEvent.clientY - startY),
+      )
+      setEditorHeight(next)
+    }
+    const onUp = () => {
+      window.removeEventListener('mousemove', onMove)
+      window.removeEventListener('mouseup', onUp)
+    }
+    window.addEventListener('mousemove', onMove)
+    window.addEventListener('mouseup', onUp)
+  }
+
   async function handleRun() {
     // Run only the highlighted part when text is selected; otherwise the
     // whole document. Fill in a missing table alias (e.g. `cc.active`
@@ -473,6 +528,10 @@ export function SqlConsole({
       setRunning(false)
     }
   }
+  // The editor's Mod-Enter keymap (registered once) calls the latest handler.
+  useEffect(() => {
+    handleRunRef.current = handleRun
+  })
 
   if (databaseName === '') {
     return (
@@ -528,12 +587,37 @@ export function SqlConsole({
       </div>
       <div className="form-field console-query-field">
         <label htmlFor={queryFieldId}>SQL query</label>
-        <div ref={containerRef} className="sql-editor-host" />
+        <div
+          ref={containerRef}
+          className="sql-editor-host"
+          style={editorHeight === null ? undefined : { height: editorHeight }}
+        />
+        <div
+          className="sql-resize-handle"
+          role="separator"
+          aria-orientation="horizontal"
+          aria-label="Resize query editor"
+          title="Drag to resize the query editor"
+          tabIndex={0}
+          onMouseDown={startEditorResize}
+          onKeyDown={(event) => {
+            if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+              event.preventDefault()
+              const current =
+                editorHeight ??
+                containerRef.current?.getBoundingClientRect().height ??
+                150
+              const delta = event.key === 'ArrowDown' ? 16 : -16
+              setEditorHeight(Math.min(640, Math.max(72, current + delta)))
+            }
+          }}
+        />
       </div>
 
       <div className="console-actions">
         <BusyButton
           type="button"
+          title={hasSelection ? 'Run selection (Ctrl+Enter)' : 'Run query (Ctrl+Enter)'}
           onClick={() => void handleRun()}
           disabled={running || sql.trim() === ''}
           busy={running}

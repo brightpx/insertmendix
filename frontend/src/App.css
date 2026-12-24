@@ -2036,3 +2036,42 @@ textarea:focus {
 .workspace-data .sql-editor-host .cm-content {
   min-height: 96px;
 }
+
+/* Resizable SQL editor: drag handle below the editor box. */
+.sql-editor-host .cm-editor {
+  height: 100%;
+  max-height: none;
+}
+
+.sql-resize-handle {
+  height: 14px;
+  margin-top: 2px;
+  cursor: ns-resize;
+  touch-action: none;
+  position: relative;
+}
+
+.sql-resize-handle::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 56px;
+  height: 4px;
+  transform: translate(-50%, -50%);
+  border-radius: 999px;
+  background: #33507e;
+  transition: background 0.15s ease, width 0.15s ease;
+}
+
+.sql-resize-handle:hover::after,
+.sql-resize-handle:focus-visible::after {
+  background: var(--accent);
+  width: 84px;
+}
+
+.sql-resize-handle:focus-visible {
+  outline: 2px solid var(--accent-2);
+  outline-offset: 2px;
+  border-radius: 6px;
+}

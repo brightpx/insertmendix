@@ -494,7 +494,8 @@ describe('HomePage', () => {
     render(<HomePage />)
 
     // Default tab at load: Data Browser, with the SQL Console on the same page.
-    expect(screen.getByRole('heading', { name: 'Data Browser' })).toBeInTheDocument()
+    // (The Data Browser card itself carries no heading.)
+    expect(screen.queryByRole('heading', { name: 'Data Browser' })).not.toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'SQL Console' })).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: 'insertmendix' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'SQL Console' })).not.toBeInTheDocument()

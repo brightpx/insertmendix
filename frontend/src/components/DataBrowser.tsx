@@ -604,7 +604,6 @@ export function DataBrowser({
   if (databaseName === '') {
     return (
       <section className="panel data-browser">
-        <h2>Data Browser</h2>
         <p className="insert-hint">Connect to a database first.</p>
       </section>
     )
@@ -660,8 +659,6 @@ export function DataBrowser({
 
   return (
     <section className="panel data-browser">
-      <h2>Data Browser</h2>
-
       <div className="data-toolbar">
         <div className="data-actions">
           <div className="form-field data-page-size">
