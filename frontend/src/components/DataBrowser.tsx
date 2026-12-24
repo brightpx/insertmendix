@@ -262,7 +262,35 @@ export function DataBrowser({
 
   const queryMode = queryResult?.kind === 'select'
   const queryEntity = queryMode ? queryResult.entity : undefined
-  const [queryRowsLocal, setQueryRowsLocal] = useState<(string | null)[][]>([])
+  // Local rows copied for edits/commits, tagged with the result they belong to.
+  // Until the reset effect copies a new result in, read that result's own rows
+  // (and tag every update with its result): otherwise the page-loading effect
+  // runs in the same commit with the previous result's row count, fetches an
+  // overlapping offset and appends a duplicate row when a query is re-run.
+  const [queryRowsState, setQueryRowsState] = useState<{
+    result: ConsoleQueryResult | null
+    rows: (string | null)[][]
+  }>({ result: null, rows: [] })
+  const queryRowsLocal =
+    queryRowsState.result === queryResult
+      ? queryRowsState.rows
+      : queryResult?.kind === 'select'
+        ? (queryResult.rows ?? [])
+        : []
+  function updateQueryRows(
+    result: ConsoleQueryResult | null,
+    update: (rows: (string | null)[][]) => (string | null)[][],
+  ): void {
+    setQueryRowsState((current) => {
+      const base =
+        current.result === result
+          ? current.rows
+          : result?.kind === 'select'
+            ? (result.rows ?? [])
+            : []
+      return { result, rows: update(base) }
+    })
+  }
   const [queryVisibleCount, setQueryVisibleCount] = useState(DEFAULT_PAGE_SIZE)
   // Rows revealed per batch; user-settable, default 10.
   const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE)
@@ -295,7 +323,7 @@ export function DataBrowser({
   const refRequestRef = useRef(0)
   const popupRef = useRef<HTMLDivElement | null>(null)
   const loadingMoreRef = useRef(false)
-  const activeQuerySqlRef = useRef<string | undefined>(undefined)
+  const activeResultRef = useRef<ConsoleQueryResult | null>(null)
   const [popupPos, setPopupPos] = useState<{ x: number; y: number } | null>(null)
   const [popupSize, setPopupSize] = useState<{ w: number; h: number } | null>(null)
   const [gridScroll, setGridScroll] = useState({ top: 0, height: 0 })
@@ -306,10 +334,18 @@ export function DataBrowser({
   // A new console result starts from its first rows with no staged edits.
   useEffect(() => {
     setQueryVisibleCount(pageSizeRef.current)
-    setQueryRowsLocal(
-      queryResult?.kind === 'select' ? (queryResult.rows ?? []).map((row) => [...row]) : [],
+    setQueryRowsState({
+      result: queryResult ?? null,
+      rows:
+        queryResult?.kind === 'select'
+          ? (queryResult.rows ?? []).map((row) => [...row])
+          : [],
+    })
+    // Same table re-queried: its metadata is still valid. Another table (or a
+    // non-table result): clear it so the metadata effect loads the new one.
+    setQueryTable((current) =>
+      current !== null && current.entity === queryResult?.entity ? current : null,
     )
-    setQueryTable(null)
     setStaged({})
     setActiveCell(null)
     setPendingDelete(null)
@@ -325,8 +361,7 @@ export function DataBrowser({
     setLoadingMore(false)
     setMoreExhausted(false)
     loadingMoreRef.current = false
-    activeQuerySqlRef.current =
-      queryResult?.kind === 'select' ? queryResult.sql : undefined
+    activeResultRef.current = queryResult ?? null
     setGridScroll({ top: 0, height: 0 })
     rowHeightsRef.current.clear()
     const scrollFrame = tableScrollRef.current
@@ -384,7 +419,8 @@ export function DataBrowser({
       cancelled = true
       if (timer !== undefined) clearTimeout(timer)
     }
-  }, [queryMode, queryEntity, databaseName])
+    // queryResult: retry metadata on a re-run of the same query after a failure.
+  }, [queryMode, queryEntity, databaseName, queryResult])
 
   // Preload the queried entity's associations so reference cells are known
   // by click time (the HomePage detail load can lag behind a fresh query).
@@ -496,7 +532,7 @@ export function DataBrowser({
       const pendingByKey = new Map(
         pending.map((entry) => [canonicalKey(entry.key), entry.changes]),
       )
-      setQueryRowsLocal((rows) =>
+      updateQueryRows(queryResult ?? null, (rows) =>
         rows.map((row) => {
           const record = recordFromColumns(queryColumns, row)
           const identity = identityForTableRow(queryTable, queryColumns, record)
@@ -534,7 +570,7 @@ export function DataBrowser({
       setPendingDelete(null)
       setSelectedRowKey(null)
       setActiveCell(null)
-      setQueryRowsLocal((rows) =>
+      updateQueryRows(queryResult ?? null, (rows) =>
         rows.filter(
           (entry) =>
             identityForTableRow(
@@ -583,7 +619,7 @@ export function DataBrowser({
         const appended = (queryResult?.columns ?? []).map(
           (name) => newRow[name] ?? null,
         ) as (string | null)[]
-        setQueryRowsLocal((rows) => [...rows, appended])
+        updateQueryRows(queryResult ?? null, (rows) => [...rows, appended])
       }
       setCommitNotice('Row added to the queried table.')
     } catch (insertError) {
@@ -745,23 +781,27 @@ export function DataBrowser({
     if (queryVisibleCount < queryRowsLocal.length) return
     loadingMoreRef.current = true
     setLoadingMore(true)
+    const activeResult = queryResult
     runConsoleQuery(sqlText, undefined, queryRowsLocal.length)
       .then((result) => {
-        // A newer query replaced this result while the page was in flight.
-        if (activeQuerySqlRef.current !== sqlText) return
+        // A newer result replaced this one while the page was in flight -
+        // even when it carries the same SQL text (a re-run of the query).
+        if (activeResultRef.current !== activeResult) return
         const nextRows = result.rows ?? []
         if (nextRows.length === 0) {
           setMoreExhausted(true)
           return
         }
-        setQueryRowsLocal((current) => [...current, ...nextRows])
+        updateQueryRows(activeResult, (current) => [...current, ...nextRows])
       })
       .catch((loadError: unknown) => {
-        if (activeQuerySqlRef.current !== sqlText) return
+        if (activeResultRef.current !== activeResult) return
         setMoreExhausted(true)
         setError(errorMessage(loadError))
       })
       .finally(() => {
+        // A replaced result's reset already cleared the loading flag.
+        if (activeResultRef.current !== activeResult) return
         loadingMoreRef.current = false
         setLoadingMore(false)
       })
@@ -986,7 +1026,7 @@ export function DataBrowser({
     }
   }
 
-  return (
+  const panel = (
     <section className={`panel data-browser${fullscreen ? ' is-fullscreen' : ''}`}>
       <div className="data-toolbar">
         <div className="data-actions">
@@ -1495,4 +1535,8 @@ export function DataBrowser({
         )}
     </section>
   )
+
+  // Full screen escapes the page's stacking context: home-layout (z-index: 1)
+  // otherwise traps this fixed panel below the sticky app header.
+  return fullscreen ? createPortal(panel, document.body) : panel
 }

@@ -153,23 +153,31 @@ describe('DataBrowser', () => {
         }}
       />,
     )
-    const section = container.querySelector('section.data-browser')!
-    expect(section).not.toHaveClass('is-fullscreen')
+    const section = () => document.querySelector('section.data-browser')!
+    expect(container.contains(section())).toBe(true)
+    expect(section()).not.toHaveClass('is-fullscreen')
 
     fireEvent.click(screen.getByRole('button', { name: 'Full screen' }))
-    expect(section).toHaveClass('is-fullscreen')
+    // Portaled to document.body so the page's stacking context cannot trap it
+    // below the app header.
+    expect(section()).toHaveClass('is-fullscreen')
+    expect(container.contains(section())).toBe(false)
+    expect(section().parentElement).toBe(document.body)
     expect(screen.getByRole('button', { name: 'Exit full screen' })).toHaveAttribute(
       'aria-pressed',
       'true',
     )
 
     fireEvent.keyDown(document, { key: 'Escape' })
-    await waitFor(() => expect(section).not.toHaveClass('is-fullscreen'))
+    await waitFor(() => expect(section()).not.toHaveClass('is-fullscreen'))
+    expect(container.contains(section())).toBe(true)
 
     fireEvent.click(screen.getByRole('button', { name: 'Full screen' }))
-    expect(section).toHaveClass('is-fullscreen')
+    expect(section()).toHaveClass('is-fullscreen')
+    expect(section().parentElement).toBe(document.body)
     fireEvent.click(screen.getByRole('button', { name: 'Exit full screen' }))
-    expect(section).not.toHaveClass('is-fullscreen')
+    expect(section()).not.toHaveClass('is-fullscreen')
+    expect(container.contains(section())).toBe(true)
   })
 
   it('shows an unresolved SELECT result with CSV/Excel export and no browse mode', async () => {
@@ -841,6 +849,120 @@ describe('DataBrowser', () => {
       expect.objectContaining({ entity: 'ParCC.IDType', table: 'parcc$idtype' }),
     )
     expect(onResult.mock.calls[0]![1]).toBe('push')
+  })
+
+  it('does not duplicate rows when a new result replaces one with fewer rows', async () => {
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      const path = String(url)
+      if (path === '/api/console/table') return jsonResponse(tableMeta)
+      if (path === '/api/console/query') {
+        const body = JSON.parse(String(init?.body)) as { offset?: number }
+        return jsonResponse({
+          kind: 'select',
+          columns: ['id', 'name'],
+          // A stale offset request would bring back a row already shown.
+          rows: body.offset === 1 ? [['2', 'B']] : [['1', 'A'], ['2', 'B']],
+          rowCount: 2,
+          truncated: false,
+          durationMs: 1,
+        })
+      }
+      return jsonResponse({ error: `unexpected ${path}` }, 500)
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    const base = {
+      kind: 'select' as const,
+      entity: 'MyModule.Customer',
+      table: 'customer',
+      sql: 'SELECT id, name FROM customer',
+      columns: ['id', 'name'],
+    }
+    const { rerender } = render(
+      <DataBrowser
+        databaseName="mendix"
+        queryResult={{
+          ...base,
+          rows: [['1', 'First']],
+          rowCount: 1,
+          truncated: false,
+          durationMs: 2,
+        }}
+      />,
+    )
+    await waitFor(() =>
+      expect(screen.getByText('First').closest('td')).toHaveClass('is-editable'),
+    )
+    expect(screen.getByText('First')).toBeInTheDocument()
+
+    // Re-running the query replaces the result: the previous result had 1
+    // row, the new one has 2. No page should be fetched for the new result.
+    rerender(
+      <DataBrowser
+        databaseName="mendix"
+        queryResult={{
+          ...base,
+          rows: [
+            ['1', 'A'],
+            ['2', 'B'],
+          ],
+          rowCount: 2,
+          truncated: false,
+          durationMs: 2,
+        }}
+      />,
+    )
+
+    expect(await screen.findByText('A')).toBeInTheDocument()
+    await waitFor(() => expect(screen.getAllByText('B')).toHaveLength(1))
+    expect(screen.queryByText('First')).not.toBeInTheDocument()
+    expect(
+      fetchMock.mock.calls.some(([url]) => String(url) === '/api/console/query'),
+    ).toBe(false)
+    const rowNumbers = [
+      ...document.querySelectorAll(
+        '.data-browser .console-result tbody tr td:first-child',
+      ),
+    ].map((cell) => cell.textContent)
+    expect(rowNumbers).toEqual(['1', '2'])
+  })
+
+  it('keeps the queried table metadata when the same query is re-run', async () => {
+    const fetchMock = vi.fn(async (url: string) => {
+      const path = String(url)
+      if (path === '/api/console/table') return jsonResponse(tableMeta)
+      return jsonResponse({ error: `unexpected ${path}` }, 500)
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    const base = {
+      kind: 'select' as const,
+      entity: 'MyModule.Customer',
+      table: 'customer',
+      sql: 'SELECT id, name FROM customer',
+      columns: ['id', 'name'],
+      rowCount: 1,
+      truncated: false,
+      durationMs: 2,
+    }
+    const { rerender } = render(
+      <DataBrowser databaseName="mendix" queryResult={{ ...base, rows: [['1', 'A']] }} />,
+    )
+    await waitFor(() =>
+      expect(screen.getAllByText(/table customer/).length).toBeGreaterThan(0),
+    )
+
+    rerender(
+      <DataBrowser
+        databaseName="mendix"
+        queryResult={{ ...base, rows: [['1', 'A']], durationMs: 3 }}
+      />,
+    )
+    // Still editable: the metadata was not dropped to null without reloading.
+    await waitFor(() =>
+      expect(screen.getByText('A').closest('td')).toHaveClass('is-editable'),
+    )
+    expect(screen.getAllByText(/table customer/).length).toBeGreaterThan(0)
   })
 
   it('renders a Back button only when a previous result exists', () => {
