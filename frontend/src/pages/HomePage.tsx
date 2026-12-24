@@ -53,6 +53,18 @@ const DEFAULT_FONT_SIZE = 13
 const MIN_FONT_SIZE = 11
 const MAX_FONT_SIZE = 18
 
+/** App themes: `dark` (black) is the default, `light` is the alternative. */
+export type AppTheme = 'dark' | 'light'
+const THEME_KEY = 'insertmendix.theme.v1'
+
+function readTheme(): AppTheme {
+  try {
+    return localStorage.getItem(THEME_KEY) === 'light' ? 'light' : 'dark'
+  } catch {
+    return 'dark'
+  }
+}
+
 function readFontSize(): number {
   try {
     const saved = Number(localStorage.getItem(FONT_SIZE_KEY))
@@ -123,6 +135,15 @@ export function HomePage() {
   const [databaseName, setDatabaseName] = useState('')
   const [sidebarCollapsed, setSidebarCollapsed] = useState(true)
   const [fontSize, setFontSize] = useState<number>(readFontSize)
+  const [theme, setTheme] = useState<AppTheme>(readTheme)
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(THEME_KEY, theme)
+    } catch {
+      // Storage unavailable: the theme still applies for this page.
+    }
+  }, [theme])
 
   useEffect(() => {
     try {
@@ -135,6 +156,12 @@ export function HomePage() {
   const [dialect, setDialect] = useState<Dialect | undefined>(undefined)
   // A SELECT result from the SQL Console, displayed in the Data Browser grid.
   const [queryResult, setQueryResult] = useState<ConsoleQueryResult | null>(null)
+  const [resultHistory, setResultHistory] = useState<ConsoleQueryResult[]>([])
+  // A generated query (References ▸ Open) placed into the SQL Console box.
+  const [consoleQueryRequest, setConsoleQueryRequest] = useState<{
+    sql: string
+    nonce: number
+  } | null>(null)
   const [selectedEntity, setSelectedEntity] = useState('')
   const [attributes, setAttributes] = useState<AttributeMeta[]>([])
   const [associations, setAssociations] = useState<AssociationMeta[]>([])
@@ -239,6 +266,7 @@ export function HomePage() {
     setDbMenuOpen(false)
     setDatabaseName('')
     setQueryResult(null)
+    setResultHistory([])
     setDialect(undefined)
     setActiveConnectionName('')
     setEntities([])
@@ -256,6 +284,7 @@ export function HomePage() {
     setDbMenuOpen(false)
     setDatabaseName(connection.database)
     setQueryResult(null)
+    setResultHistory([])
     setDialect(connection.dialect)
     setActiveConnectionName(name ?? '')
     if (name !== undefined && name !== '') writeLastConnection(name)
@@ -367,13 +396,8 @@ export function HomePage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [connectionsLoaded, savedConnections, restoreTarget])
 
-  /**
-   * A console SELECT result: show it in the grid, and make the Data
-   * Browser follow the queried table (so Back to browse browses that
-   * table instead of returning to the previously selected one).
-   */
-  function handleQueryResult(result: ConsoleQueryResult) {
-    setQueryResult(result)
+  /** Makes the sidebar/detail follow the table a result came from. */
+  function syncEntityForResult(result: ConsoleQueryResult) {
     if (result.entity !== undefined && result.entity !== selectedEntity) {
       setSelectedEntity(result.entity)
       setAttributes([])
@@ -383,9 +407,35 @@ export function HomePage() {
     }
   }
 
+  /**
+   * A console SELECT result: show it in the grid, and make the Data
+   * Browser follow the queried table. Navigating (References ▸ Open)
+   * pushes the current result onto the history so Back returns to it;
+   * Add-row refreshes replace in place.
+   */
+  function handleQueryResult(
+    result: ConsoleQueryResult,
+    nav: 'push' | 'replace' = 'push',
+  ) {
+    if (nav === 'push' && queryResult !== null) {
+      setResultHistory((history) => [...history.slice(-19), queryResult])
+    }
+    setQueryResult(result)
+    syncEntityForResult(result)
+  }
+
+  function handleGoBack() {
+    const previous = resultHistory.at(-1)
+    if (previous === undefined) return
+    setResultHistory(resultHistory.slice(0, -1))
+    setQueryResult(previous)
+    syncEntityForResult(previous)
+  }
+
   function handleEntitySelected(entityName: string) {
     // Picking a table to browse leaves any console query result behind.
     setQueryResult(null)
+    setResultHistory([])
     setSelectedEntity(entityName)
     // Rows belong to one entity's attribute shape; never carry them across.
     setAttributes([])
@@ -469,6 +519,7 @@ export function HomePage() {
   return (
     <div
       className="app-shell"
+      data-theme={theme}
       style={{ '--app-font-size': `${fontSize}px` } as CSSProperties}
     >
       <header className="app-topbar">
@@ -557,6 +608,15 @@ export function HomePage() {
               </div>
             )}
           </div>
+          <button
+            type="button"
+            className="theme-toggle-btn"
+            aria-label={theme === 'light' ? 'Switch to dark theme' : 'Switch to light theme'}
+            title={theme === 'light' ? 'Switch to dark theme' : 'Switch to light theme'}
+            onClick={() => setTheme((value) => (value === 'light' ? 'dark' : 'light'))}
+          >
+            <Icon name={theme === 'light' ? 'moon' : 'sun'} />
+          </button>
           <div className="font-size-control">
             <button
               type="button"
@@ -684,12 +744,19 @@ export function HomePage() {
                 databaseName={databaseName}
                 entities={entities}
                 dialect={dialect}
+                theme={theme}
+                externalQuery={consoleQueryRequest}
                 onResult={handleQueryResult}
               />
               <DataBrowser
                 databaseName={databaseName}
                 queryResult={queryResult}
                 onResult={handleQueryResult}
+                canGoBack={resultHistory.length > 0}
+                onBack={handleGoBack}
+                onOpenQuery={(sql) =>
+                  setConsoleQueryRequest({ sql, nonce: nextNonce() })
+                }
                 associations={associations}
                 entities={entities}
                 dialect={dialect}

@@ -11,6 +11,7 @@ export type IconName =
   | 'download'
   | 'file-text'
   | 'layers'
+  | 'moon'
   | 'panel-left'
   | 'pencil'
   | 'play'
@@ -19,6 +20,7 @@ export type IconName =
   | 'refresh'
   | 'save'
   | 'search'
+  | 'sun'
   | 'table'
   | 'terminal'
   | 'trash'
@@ -70,6 +72,9 @@ const paths: Record<IconName, ReactNode> = {
       <path d="m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65" />
     </>
   ),
+  moon: (
+    <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
+  ),
   'panel-left': (
     <>
       <rect x="3" y="4" width="18" height="16" rx="2" />
@@ -108,6 +113,12 @@ const paths: Record<IconName, ReactNode> = {
     <>
       <circle cx="11" cy="11" r="7" />
       <path d="m21 21-4.3-4.3" />
+    </>
+  ),
+  sun: (
+    <>
+      <circle cx="12" cy="12" r="4" />
+      <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
     </>
   ),
   table: (

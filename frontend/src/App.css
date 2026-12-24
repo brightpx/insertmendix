@@ -2214,3 +2214,174 @@ textarea:focus {
 .app-topbar {
   background: rgba(5, 5, 6, 0.92);
 }
+
+/* Light theme (data-theme="light" on .app-shell): white surfaces, black text. */
+.app-shell[data-theme='light'] {
+  --text: #3f3f46;
+  --text-h: #18181b;
+  --bg: #f4f4f5;
+  --panel-bg: #ffffff;
+  --panel-bg-2: #fafafa;
+  --border: #d4d4d8;
+  --code-bg: #f8f8f9;
+  --accent: #0284c7;
+  --accent-2: #4f46e5;
+  --accent-bg: rgba(2, 132, 199, 0.12);
+  --accent-border: rgba(2, 132, 199, 0.45);
+  --shadow: rgba(0, 0, 0, 0.12) 0 18px 40px -18px, rgba(0, 0, 0, 0.08) 0 6px 16px -6px;
+  background: #f4f4f5;
+}
+
+.app-shell[data-theme='light'] .app-topbar {
+  background: rgba(255, 255, 255, 0.92);
+  border-bottom-color: #e4e4e7;
+}
+
+.app-shell[data-theme='light'] .data-table thead th {
+  background: #e4e4e7;
+  color: #18181b;
+}
+
+.app-shell[data-theme='light'] .data-table thead th.row-number {
+  background: #d4d4d8;
+}
+
+.app-shell[data-theme='light'] .data-table tbody tr:nth-child(odd) {
+  background: rgba(0, 0, 0, 0.04);
+}
+
+.app-shell[data-theme='light'] .data-table tbody tr:nth-child(even) {
+  background: transparent;
+}
+
+.app-shell[data-theme='light'] .data-table tbody tr:hover {
+  background: rgba(2, 132, 199, 0.1);
+}
+
+.app-shell[data-theme='light'] .data-table td {
+  color: #27272a;
+}
+
+.app-shell[data-theme='light'] .data-cell.is-readonly {
+  color: #52525b;
+}
+
+.app-shell[data-theme='light'] .cell-null {
+  color: #71717a;
+}
+
+.app-shell[data-theme='light'] .data-table td.row-number {
+  background: #e4e4e7;
+  color: #52525b;
+}
+
+.app-shell[data-theme='light'] .data-table tbody tr:nth-child(odd) td.row-number {
+  background: #d4d4d8;
+}
+
+.app-shell[data-theme='light'] .data-table tbody tr:hover td.row-number {
+  background: #bae6fd;
+  color: #075985;
+}
+
+.app-shell[data-theme='light'] .data-footer {
+  background: rgba(255, 255, 255, 0.95);
+}
+
+.app-shell[data-theme='light'] .table-scroll-framed {
+  background: #ffffff;
+}
+
+.app-shell[data-theme='light'] .data-table th,
+.app-shell[data-theme='light'] .data-table td {
+  border-bottom-color: #d4d4d8;
+}
+
+.app-shell[data-theme='light'] *::-webkit-scrollbar-thumb {
+  background: #a1a1aa;
+  border-color: #f4f4f5;
+}
+
+.app-shell[data-theme='light'] .data-toolbar button.btn-primary {
+  background: rgba(2, 132, 199, 0.16);
+  border-color: var(--accent);
+  color: #075985;
+}
+
+.app-shell[data-theme='light'] .data-toolbar button.btn-danger {
+  background: rgba(244, 63, 94, 0.08);
+  border-color: rgba(225, 29, 72, 0.4);
+  color: #be123c;
+}
+
+.app-shell[data-theme='light'] .data-toolbar button.btn-ghost {
+  background: rgba(0, 0, 0, 0.04);
+  border-color: #d4d4d8;
+  color: #27272a;
+}
+
+.app-shell[data-theme='light'] .data-cell input {
+  background: #ffffff;
+  color: #18181b;
+}
+
+.theme-toggle-btn {
+  padding: 6px 8px;
+}
+
+/* References popup: draggable by its header, resizable from the corner. */
+@keyframes lm-fade-only {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.ref-popup {
+  position: fixed;
+  animation: lm-fade-only 0.2s ease both;
+}
+
+.ref-head {
+  cursor: grab;
+  user-select: none;
+}
+
+.ref-head:active {
+  cursor: grabbing;
+}
+
+.ref-resize-handle {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 22px;
+  height: 22px;
+  cursor: nwse-resize;
+  touch-action: none;
+}
+
+.ref-resize-handle::after {
+  content: '';
+  position: absolute;
+  right: 5px;
+  bottom: 5px;
+  width: 10px;
+  height: 10px;
+  border-right: 2px solid #52525b;
+  border-bottom: 2px solid #52525b;
+  border-bottom-right-radius: 3px;
+}
+
+.ref-resize-handle:hover::after,
+.ref-resize-handle:focus-visible::after {
+  border-color: var(--accent);
+}
+
+.ref-resize-handle:focus-visible {
+  outline: 2px solid var(--accent-2);
+  outline-offset: -2px;
+  border-radius: 6px;
+}

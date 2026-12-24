@@ -464,10 +464,14 @@ describe('DataBrowser', () => {
     })
     vi.stubGlobal('fetch', fetchMock)
 
+    const onResult = vi.fn()
+    const onOpenQuery = vi.fn()
     render(
       <DataBrowser
         databaseName="mendix"
         dialect="sqlserver"
+        onResult={onResult}
+        onOpenQuery={onOpenQuery}
         entities={[
           { entityName: 'ParCC.IDType', tableName: 'parcc$idtype', specialization: false },
           { entityName: 'MyModule.Customer', tableName: 'customer', specialization: false },
@@ -512,6 +516,25 @@ describe('DataBrowser', () => {
       'parcc$idtype',
     )
 
+    // The popup can be dragged by its header and resized from the corner.
+    const dialog = screen.getByRole('dialog', { name: 'References' })
+    fireEvent.mouseDown(screen.getByText('References').closest('.ref-head')!, {
+      clientX: 100,
+      clientY: 100,
+    })
+    fireEvent.mouseMove(window, { clientX: 180, clientY: 160 })
+    fireEvent.mouseUp(window)
+    expect(dialog.getAttribute('style')).toContain('left: 80px')
+    expect(dialog.getAttribute('style')).toContain('top: 60px')
+    fireEvent.mouseDown(
+      screen.getByRole('separator', { name: 'Resize references popup' }),
+      { clientX: 300, clientY: 300 },
+    )
+    fireEvent.mouseMove(window, { clientX: 450, clientY: 380 })
+    fireEvent.mouseUp(window)
+    expect(dialog.getAttribute('style')).toContain('width: 320px')
+    expect(dialog.getAttribute('style')).toContain('height: 220px')
+
     fireEvent.click(screen.getByRole('button', { name: 'Close references' }))
     await waitFor(() =>
       expect(screen.queryByText('PERSONAL ID')).not.toBeInTheDocument(),
@@ -523,5 +546,58 @@ describe('DataBrowser', () => {
       expect(screen.getByLabelText('cc$customer_idtype row 1')).toBeInTheDocument(),
     )
     expect(screen.queryByRole('dialog', { name: 'References' })).not.toBeInTheDocument()
+
+    // Open: generated query goes to the SQL Console box and the referenced
+    // table result is pushed (so Back can return to this result).
+    fireEvent.keyDown(screen.getByLabelText('cc$customer_idtype row 1'), { key: 'Escape' })
+    fireEvent.click(screen.getByText('291889550848950540'))
+    expect(await screen.findByText('PERSONAL ID')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Open' }))
+    await waitFor(() => expect(onOpenQuery).toHaveBeenCalledWith('SELECT * FROM [parcc$idtype]'))
+    await waitFor(() => expect(onResult).toHaveBeenCalledTimes(1))
+    expect(onResult.mock.calls[0]![0]).toEqual(
+      expect.objectContaining({ entity: 'ParCC.IDType', table: 'parcc$idtype' }),
+    )
+    expect(onResult.mock.calls[0]![1]).toBe('push')
+  })
+
+  it('renders a Back button only when a previous result exists', () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => jsonResponse({ error: 'unexpected fetch' }, 500)),
+    )
+    const onBack = vi.fn()
+    const { rerender } = render(
+      <DataBrowser
+        databaseName="mendix"
+        queryResult={{
+          kind: 'select',
+          columns: ['id'],
+          rows: [['1']],
+          rowCount: 1,
+          truncated: false,
+          durationMs: 1,
+        }}
+      />,
+    )
+    expect(screen.queryByRole('button', { name: 'Back' })).not.toBeInTheDocument()
+
+    rerender(
+      <DataBrowser
+        databaseName="mendix"
+        canGoBack
+        onBack={onBack}
+        queryResult={{
+          kind: 'select',
+          columns: ['id'],
+          rows: [['1']],
+          rowCount: 1,
+          truncated: false,
+          durationMs: 1,
+        }}
+      />,
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }))
+    expect(onBack).toHaveBeenCalledTimes(1)
   })
 })

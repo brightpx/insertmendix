@@ -318,6 +318,31 @@ describe('SqlConsole', () => {
     })
   })
 
+  it('places a generated external query into a fresh tab', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => jsonResponse({ kind: 'select', columns: [], rows: [], rowCount: 0, durationMs: 1 })),
+    )
+    localStorage.removeItem('insertmendix.sqlConsole.tabs.v1')
+
+    render(
+      <SqlConsole
+        databaseName="mendix"
+        entities={entities}
+        dialect="sqlserver"
+        initialSql="SELECT 1"
+        externalQuery={{ sql: 'SELECT * FROM [parcc$idtype]', nonce: 1 }}
+      />,
+    )
+
+    expect(screen.getByRole('tab', { name: 'Query 2' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    )
+    expect(screen.getByLabelText('SQL query')).toHaveTextContent('SELECT * FROM [parcc$idtype]')
+    expect(screen.getByRole('tab', { name: 'Query 1' })).toBeInTheDocument()
+  })
+
   it('keeps multiple query tabs, switches between them and autosaves them', async () => {
     vi.stubGlobal(
       'fetch',

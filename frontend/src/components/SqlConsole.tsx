@@ -54,6 +54,10 @@ export interface SqlConsoleProps {
   initialSql?: string
   /** Called with a successful SELECT result, shown in the Data Browser grid. */
   onResult?: (result: ConsoleQueryResult) => void
+  /** App theme, for editor syntax colours. */
+  theme?: 'dark' | 'light'
+  /** A generated query (References ▸ Open) to place into a fresh tab. */
+  externalQuery?: { sql: string; nonce: number } | null
 }
 
 function errorMessage(error: unknown): string {
@@ -74,6 +78,22 @@ const midnightHighlight = HighlightStyle.define([
   { tag: tags.operator, color: '#8ea2c0' },
   { tag: tags.punctuation, color: '#8ea2c0' },
   { tag: tags.meta, color: '#94a3b8' },
+])
+
+/** Token colours for the light theme (dark enough on white). */
+const lightHighlight = HighlightStyle.define([
+  { tag: tags.keyword, color: '#0369a1', fontWeight: '600' },
+  { tag: tags.string, color: '#15803d' },
+  { tag: tags.number, color: '#c2410c' },
+  { tag: tags.comment, color: '#71717a', fontStyle: 'italic' },
+  { tag: tags.typeName, color: '#4338ca' },
+  { tag: tags.variableName, color: '#27272a' },
+  { tag: tags.propertyName, color: '#0369a1' },
+  { tag: tags.function(tags.variableName), color: '#6d28d9' },
+  { tag: tags.literal, color: '#7e22ce' },
+  { tag: tags.operator, color: '#71717a' },
+  { tag: tags.punctuation, color: '#71717a' },
+  { tag: tags.meta, color: '#52525b' },
 ])
 
 /** Midnight editor theme inside the app's dark palette. */
@@ -194,6 +214,8 @@ export function SqlConsole({
   dialect,
   initialSql = '',
   onResult,
+  theme = 'dark',
+  externalQuery = null,
 }: SqlConsoleProps) {
   const queryFieldId = useId()
 
@@ -222,6 +244,7 @@ export function SqlConsole({
   const sqlRef = useRef(initialTabSql)
   const activeTabIdRef = useRef(activeTabId)
   const languageCompartment = useRef(new Compartment())
+  const highlightCompartment = useRef(new Compartment())
   const entitiesRef = useRef(entities)
   const columnsCache = useRef(new Map<string, Promise<ConsoleColumn[]>>())
 
@@ -331,7 +354,9 @@ export function SqlConsole({
         doc: sqlRef.current,
         extensions: [
           basicSetup,
-          syntaxHighlighting(midnightHighlight),
+          highlightCompartment.current.of(
+            syntaxHighlighting(theme === 'light' ? lightHighlight : midnightHighlight),
+          ),
           // Tab accepts the current completion while the popup is open; with
           // no popup open it falls through to the default indent behaviour.
           Prec.high(
@@ -398,6 +423,36 @@ export function SqlConsole({
     // exhaustive for the dialect that actually changes the grammar/autocomplete.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [dialect])
+
+  // A generated query request (References ▸ Open) opens in a fresh tab,
+  // leaving the current tab's draft untouched.
+  const lastExternalNonceRef = useRef(0)
+  useEffect(() => {
+    if (externalQuery === null || externalQuery.nonce === lastExternalNonceRef.current) {
+      return
+    }
+    lastExternalNonceRef.current = externalQuery.nonce
+    const tab = createSqlTab(externalQuery.sql, tabs.length + 1)
+    activeTabIdRef.current = tab.id
+    setTabState((previous) => ({
+      tabs: [...previous.tabs, tab],
+      activeTabId: tab.id,
+    }))
+    setError('')
+    setResult(null)
+    setEditorSql(externalQuery.sql)
+    // Runs only for a new request nonce; tabs/setEditorSql read latest refs/state.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [externalQuery])
+
+  // Switch editor syntax colours with the app theme.
+  useEffect(() => {
+    viewRef.current?.dispatch({
+      effects: highlightCompartment.current.reconfigure(
+        syntaxHighlighting(theme === 'light' ? lightHighlight : midnightHighlight),
+      ),
+    })
+  }, [theme])
 
   /** Replaces the editor document (tab switch / auto-alias), keeping refs in sync. */
   function setEditorSql(next: string) {

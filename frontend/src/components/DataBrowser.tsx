@@ -1,4 +1,5 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react'
+import { createPortal } from 'react-dom'
 import {
   commitConsoleChanges,
   deleteConsoleRow,
@@ -24,8 +25,16 @@ export interface DataBrowserProps {
    * mode: it shows that result (against the queried table) and nothing else.
    */
   queryResult?: ConsoleQueryResult | null
-  /** Receives a refreshed result after Add row re-runs the SQL Console query. */
-  onResult?: (result: ConsoleQueryResult) => void
+  /**
+   * Receives a new result: 'replace' for Add-row refreshes, 'push' (default)
+   * when navigating via the References popup's Open button.
+   */
+  onResult?: (result: ConsoleQueryResult, nav?: 'push' | 'replace') => void
+  /** Whether a previous query result is available to go back to. */
+  canGoBack?: boolean
+  onBack?: () => void
+  /** Puts a generated query (References ▸ Open) into the SQL Console box. */
+  onOpenQuery?: (sql: string) => void
   /** Associations of the queried entity; FK columns open a References popup on click. */
   associations?: AssociationMeta[]
   /** Catalog entities, used to resolve an association's referenced table. */
@@ -216,6 +225,9 @@ export function DataBrowser({
   databaseName,
   queryResult = null,
   onResult,
+  canGoBack = false,
+  onBack,
+  onOpenQuery,
   associations = [],
   entities = [],
   dialect,
@@ -252,6 +264,9 @@ export function DataBrowser({
   const [refLoading, setRefLoading] = useState(false)
   const [refError, setRefError] = useState('')
   const refRequestRef = useRef(0)
+  const popupRef = useRef<HTMLDivElement | null>(null)
+  const [popupPos, setPopupPos] = useState<{ x: number; y: number } | null>(null)
+  const [popupSize, setPopupSize] = useState<{ w: number; h: number } | null>(null)
 
   // A new console result starts from its first rows with no staged edits.
   useEffect(() => {
@@ -501,12 +516,15 @@ export function DataBrowser({
       const sqlText = queryResult?.sql
       if (sqlText !== undefined) {
         const refreshed = await runConsoleQuery(sqlText)
-        onResult?.({
-          ...refreshed,
-          sql: sqlText,
-          entity: queryTable.entity,
-          table: queryTable.table,
-        })
+        onResult?.(
+          {
+            ...refreshed,
+            sql: sqlText,
+            entity: queryTable.entity,
+            table: queryTable.table,
+          },
+          'replace',
+        )
       } else {
         // No stored SQL to re-run: show the inserted row from the form values.
         const appended = (queryResult?.columns ?? []).map(
@@ -539,6 +557,8 @@ export function DataBrowser({
     const requestId = refRequestRef.current + 1
     refRequestRef.current = requestId
     setRefPopup({ columnName, value, association, targetEntity })
+    setPopupPos(null)
+    setPopupSize(null)
     setRefRows(null)
     setRefError('')
     if (association === null || targetEntity === null || value === null || value === '') {
@@ -560,15 +580,73 @@ export function DataBrowser({
     }
   }
 
+  /** Drags the References popup by its header (double-click resets it). */
+  function startPopupDrag(event: ReactMouseEvent<HTMLDivElement>) {
+    if ((event.target as HTMLElement).closest('button') !== null) return
+    const rect = popupRef.current?.getBoundingClientRect()
+    if (rect === undefined) return
+    const offsetX = event.clientX - rect.left
+    const offsetY = event.clientY - rect.top
+    setPopupPos({ x: rect.left, y: rect.top })
+    const onMove = (moveEvent: MouseEvent) => {
+      setPopupPos({
+        x: Math.min(Math.max(8, moveEvent.clientX - offsetX), window.innerWidth - 80),
+        y: Math.min(Math.max(8, moveEvent.clientY - offsetY), window.innerHeight - 48),
+      })
+    }
+    const onUp = () => {
+      window.removeEventListener('mousemove', onMove)
+      window.removeEventListener('mouseup', onUp)
+    }
+    window.addEventListener('mousemove', onMove)
+    window.addEventListener('mouseup', onUp)
+  }
+
+  /** Resizes the References popup from its bottom-right grip. */
+  function startPopupResize(event: ReactMouseEvent<HTMLDivElement>) {
+    event.preventDefault()
+    event.stopPropagation()
+    const rect = popupRef.current?.getBoundingClientRect()
+    if (rect === undefined) return
+    const startX = event.clientX
+    const startY = event.clientY
+    const startW = rect.width
+    const startH = rect.height
+    setPopupPos({ x: rect.left, y: rect.top })
+    setPopupSize({ w: startW, h: startH })
+    const onMove = (moveEvent: MouseEvent) => {
+      setPopupSize({
+        w: Math.min(
+          Math.max(320, startW + moveEvent.clientX - startX),
+          Math.max(360, window.innerWidth - 16),
+        ),
+        h: Math.min(
+          Math.max(220, startH + moveEvent.clientY - startY),
+          Math.max(260, window.innerHeight - 16),
+        ),
+      })
+    }
+    const onUp = () => {
+      window.removeEventListener('mousemove', onMove)
+      window.removeEventListener('mouseup', onUp)
+    }
+    window.addEventListener('mousemove', onMove)
+    window.addEventListener('mouseup', onUp)
+  }
+
   /** Opens the referenced table as a fresh SQL Console result. */
   async function openReferencedTable() {
     if (refPopup?.targetEntity == null) return
     const target = refPopup.targetEntity
     const sql = `SELECT * FROM ${quoteIdentForDialect(dialect, target.tableName)}`
     setRefPopup(null)
+    onOpenQuery?.(sql)
     try {
       const result = await runConsoleQuery(sql)
-      onResult?.({ ...result, sql, entity: target.entityName, table: target.tableName })
+      onResult?.(
+        { ...result, sql, entity: target.entityName, table: target.tableName },
+        'push',
+      )
     } catch (openError) {
       setError(errorMessage(openError))
     }
@@ -799,6 +877,12 @@ export function DataBrowser({
               {queryResult.durationMs} ms
               {queryResult.truncated === true && ' (showing the first 1,000 rows)'}
             </p>
+            {canGoBack && (
+              <button type="button" className="btn-ghost" onClick={onBack}>
+                <Icon name="undo" />
+                Back
+              </button>
+            )}
             <a className="download-link" href={queryCsvHref} download="query-result.csv">
               Download CSV
             </a>
@@ -980,16 +1064,32 @@ export function DataBrowser({
         </div>
       )}
 
-      {refPopup !== null && (
+      {refPopup !== null &&
+        createPortal(
         <div className="ref-overlay" onClick={() => setRefPopup(null)}>
           <div
+            ref={popupRef}
             className="ref-popup"
             role="dialog"
             aria-modal="true"
             aria-label="References"
             onClick={(event) => event.stopPropagation()}
+            style={{
+              ...(popupPos !== null
+                ? { left: popupPos.x, top: popupPos.y }
+                : { left: '50%', top: '50%', transform: 'translate(-50%, -50%)' }),
+              ...(popupSize !== null ? { width: popupSize.w, height: popupSize.h } : {}),
+            }}
           >
-            <div className="ref-head">
+            <div
+              className="ref-head"
+              title="Drag to move · Double-click to reset"
+              onMouseDown={startPopupDrag}
+              onDoubleClick={() => {
+                setPopupPos(null)
+                setPopupSize(null)
+              }}
+            >
               <span className="ref-title">
                 <Icon name="layers" />
                 References
@@ -1041,9 +1141,44 @@ export function DataBrowser({
             ) : refPopup.targetEntity === null ? (
               <p className="insert-hint">Referenced table not found in the catalog.</p>
             ) : null}
+            <div
+              className="ref-resize-handle"
+              role="separator"
+              aria-label="Resize references popup"
+              title="Drag to resize"
+              tabIndex={0}
+              onMouseDown={startPopupResize}
+              onKeyDown={(event) => {
+                const rect = popupRef.current?.getBoundingClientRect()
+                if (rect === undefined) return
+                const step = 16
+                let next: { w: number; h: number } | null = null
+                if (event.key === 'ArrowRight') {
+                  next = { w: popupSize?.w ?? rect.width, h: popupSize?.h ?? rect.height }
+                  next.w += step
+                } else if (event.key === 'ArrowLeft') {
+                  next = { w: popupSize?.w ?? rect.width, h: popupSize?.h ?? rect.height }
+                  next.w -= step
+                } else if (event.key === 'ArrowDown') {
+                  next = { w: popupSize?.w ?? rect.width, h: popupSize?.h ?? rect.height }
+                  next.h += step
+                } else if (event.key === 'ArrowUp') {
+                  next = { w: popupSize?.w ?? rect.width, h: popupSize?.h ?? rect.height }
+                  next.h -= step
+                }
+                if (next === null) return
+                event.preventDefault()
+                setPopupPos({ x: rect.left, y: rect.top })
+                setPopupSize({
+                  w: Math.min(Math.max(320, next.w), Math.max(360, window.innerWidth - 16)),
+                  h: Math.min(Math.max(220, next.h), Math.max(260, window.innerHeight - 16)),
+                })
+              }}
+            />
           </div>
-        </div>
-      )}
+        </div>,
+        document.body,
+        )}
     </section>
   )
 }

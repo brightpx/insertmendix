@@ -550,6 +550,21 @@ describe('HomePage', () => {
     expect(chip()?.textContent).toContain('mendix')
   })
 
+  it('defaults to the dark theme and switches to light from the header', async () => {
+    mockFetch({})
+    const { container } = render(<HomePage />)
+
+    expect(container.querySelector('.app-shell')).toHaveAttribute('data-theme', 'dark')
+    fireEvent.click(screen.getByRole('button', { name: 'Switch to light theme' }))
+    expect(container.querySelector('.app-shell')).toHaveAttribute('data-theme', 'light')
+    expect(localStorage.getItem('insertmendix.theme.v1')).toBe('light')
+    expect(screen.getByRole('button', { name: 'Switch to dark theme' })).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Switch to dark theme' }))
+    expect(container.querySelector('.app-shell')).toHaveAttribute('data-theme', 'dark')
+    expect(localStorage.getItem('insertmendix.theme.v1')).toBe('dark')
+  })
+
   it('defaults to a smaller font size and lets the header buttons adjust it', async () => {
     mockFetch({})
     const { container } = render(<HomePage />)
