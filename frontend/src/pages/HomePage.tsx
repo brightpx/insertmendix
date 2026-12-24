@@ -618,7 +618,11 @@ export function HomePage() {
                 dialect={dialect}
                 onResult={handleQueryResult}
               />
-              <DataBrowser databaseName={databaseName} queryResult={queryResult} />
+              <DataBrowser
+                databaseName={databaseName}
+                queryResult={queryResult}
+                onResult={handleQueryResult}
+              />
             </>
           )}
         </main>

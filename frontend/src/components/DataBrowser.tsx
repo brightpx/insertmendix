@@ -4,6 +4,8 @@ import {
   deleteConsoleRow,
   getConsoleRows,
   getConsoleTable,
+  insertConsoleRow,
+  runConsoleQuery,
   type ConsoleQueryResult,
   type ConsoleTable,
 } from '../api/client'
@@ -18,6 +20,8 @@ export interface DataBrowserProps {
    * mode: it shows that result (against the queried table) and nothing else.
    */
   queryResult?: ConsoleQueryResult | null
+  /** Receives a refreshed result after Add row re-runs the SQL Console query. */
+  onResult?: (result: ConsoleQueryResult) => void
 }
 
 function csvCell(value: string | null): string {
@@ -127,7 +131,7 @@ interface StagedRow {
  * every staged edit to the queried table in one transaction, or **Delete**
  * (top toolbar) removes the selected row.
  */
-export function DataBrowser({ databaseName, queryResult = null }: DataBrowserProps) {
+export function DataBrowser({ databaseName, queryResult = null, onResult }: DataBrowserProps) {
   const pageSizeId = useId()
 
   const sentinelRef = useRef<HTMLDivElement | null>(null)
@@ -151,6 +155,8 @@ export function DataBrowser({ databaseName, queryResult = null }: DataBrowserPro
   const [activeCell, setActiveCell] = useState<{ rowKey: string; column: string } | null>(null)
   const [pendingDelete, setPendingDelete] = useState<string | null>(null)
   const [selectedRowKey, setSelectedRowKey] = useState<string | null>(null)
+  const [adding, setAdding] = useState(false)
+  const [newRow, setNewRow] = useState<Record<string, string>>({})
 
   // A new console result starts from its first rows with no staged edits.
   useEffect(() => {
@@ -163,6 +169,8 @@ export function DataBrowser({ databaseName, queryResult = null }: DataBrowserPro
     setActiveCell(null)
     setPendingDelete(null)
     setSelectedRowKey(null)
+    setAdding(false)
+    setNewRow({})
   }, [queryResult])
 
   // The queried table's metadata (primary key, types) makes its result rows
@@ -350,6 +358,39 @@ export function DataBrowser({ databaseName, queryResult = null }: DataBrowserPro
     }
   }
 
+  /** Inserts the new-row form into the queried table, then re-runs the query. */
+  async function insertRow() {
+    if (queryTable === null) return
+    setSaving(true)
+    setError('')
+    try {
+      await insertConsoleRow(queryTable.entity, newRow)
+      setAdding(false)
+      setNewRow({})
+      const sqlText = queryResult?.sql
+      if (sqlText !== undefined) {
+        const refreshed = await runConsoleQuery(sqlText)
+        onResult?.({
+          ...refreshed,
+          sql: sqlText,
+          entity: queryTable.entity,
+          table: queryTable.table,
+        })
+      } else {
+        // No stored SQL to re-run: show the inserted row from the form values.
+        const appended = (queryResult?.columns ?? []).map(
+          (name) => newRow[name] ?? null,
+        ) as (string | null)[]
+        setQueryRowsLocal((rows) => [...rows, appended])
+      }
+      setCommitNotice('Row added to the queried table.')
+    } catch (insertError) {
+      setError(errorMessage(insertError))
+    } finally {
+      setSaving(false)
+    }
+  }
+
   function discardChanges() {
     setStaged({})
     setActiveCell(null)
@@ -502,6 +543,46 @@ export function DataBrowser({ databaseName, queryResult = null }: DataBrowserPro
           )}
           <button
             type="button"
+            className="btn-ghost"
+            onClick={() => {
+              setAdding(true)
+              setActiveCell(null)
+              setPendingDelete(null)
+              setSelectedRowKey(null)
+              setNewRow({})
+            }}
+            disabled={!queryEditable || saving || adding}
+          >
+            <Icon name="plus" />
+            Add row
+          </button>
+          {adding && (
+            <>
+              <button
+                type="button"
+                className="btn-primary"
+                onClick={() => void insertRow()}
+                disabled={saving}
+              >
+                <Icon name="save" />
+                Save
+              </button>
+              <button
+                type="button"
+                className="btn-ghost"
+                onClick={() => {
+                  setAdding(false)
+                  setNewRow({})
+                }}
+                disabled={saving}
+              >
+                <Icon name="x" />
+                Cancel
+              </button>
+            </>
+          )}
+          <button
+            type="button"
             className="btn-primary"
             onClick={() => void commitChanges()}
             disabled={stagedCount === 0 || saving}
@@ -635,6 +716,27 @@ export function DataBrowser({ databaseName, queryResult = null }: DataBrowserPro
                 display
               )
             }}
+            extraRow={
+              adding && queryTable !== null ? (
+                <tr className="data-new-row">
+                  <td className="row-number" />
+                  {queryGridColumns.map((column) => (
+                    <td key={column.name}>
+                      <input
+                        aria-label={`${column.name} new row`}
+                        value={newRow[column.name] ?? ''}
+                        onChange={(event) =>
+                          setNewRow((current) => ({
+                            ...current,
+                            [column.name]: event.target.value,
+                          }))
+                        }
+                      />
+                    </td>
+                  ))}
+                </tr>
+              ) : undefined
+            }
             selectedRowKey={selectedRowKey}
             onRowClick={({ rowIndex }) => {
               const identity = queryIdentityFor(

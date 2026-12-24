@@ -669,6 +669,8 @@ export interface ConsoleQueryResult {
   /** The entity the query reads from, when it resolves to one catalog table. */
   entity?: string
   table?: string
+  /** The SQL text that produced this result (attached by the SQL Console). */
+  sql?: string
 }
 
 /** Runs one SQL statement; writes need the connected database's name typed. */

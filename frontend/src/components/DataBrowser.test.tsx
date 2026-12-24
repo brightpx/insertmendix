@@ -38,6 +38,7 @@ describe('DataBrowser', () => {
     expect(screen.queryByLabelText('Table')).not.toBeInTheDocument()
     expect(screen.queryByRole('columnheader', { name: 'Actions' })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Delete' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Add row' })).toBeDisabled()
     expect(screen.getByRole('button', { name: 'Commit changes' })).toBeDisabled()
   })
 
@@ -356,5 +357,76 @@ describe('DataBrowser', () => {
       entity: 'MyModule.Customer',
       updates: [{ key: { name: 'QueryName' }, changes: { name: 'QueryName2' } }],
     })
+  })
+
+  it('adds a row to the queried table and re-runs the query to show it', async () => {
+    const onResult = vi.fn()
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      const path = String(url)
+      void init
+      if (path === '/api/console/table') return jsonResponse(tableMeta)
+      if (path === '/api/console/row/insert') return jsonResponse({ inserted: 1 })
+      if (path === '/api/console/query') {
+        return jsonResponse({
+          kind: 'select',
+          columns: ['id', 'name'],
+          rows: [
+            ['1', 'Ada'],
+            ['9', 'New'],
+          ],
+          rowCount: 2,
+          truncated: false,
+          durationMs: 4,
+        })
+      }
+      return jsonResponse({ error: `unexpected ${path}` }, 500)
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    render(
+      <DataBrowser
+        databaseName="mendix"
+        onResult={onResult}
+        queryResult={{
+          kind: 'select',
+          entity: 'MyModule.Customer',
+          table: 'customer',
+          sql: 'SELECT * FROM customer',
+          columns: ['id', 'name'],
+          rows: [['1', 'Ada']],
+          rowCount: 1,
+          truncated: false,
+          durationMs: 9,
+        }}
+      />,
+    )
+
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Add row' })).toBeEnabled(),
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Add row' }))
+    fireEvent.change(screen.getByLabelText('id new row'), { target: { value: '9' } })
+    fireEvent.change(screen.getByLabelText('name new row'), { target: { value: 'New' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+
+    await waitFor(() => expect(onResult).toHaveBeenCalledTimes(1))
+    const insertCall = fetchMock.mock.calls.find(
+      ([url]) => String(url) === '/api/console/row/insert',
+    )
+    expect(JSON.parse(String((insertCall![1] as RequestInit).body))).toEqual({
+      entity: 'MyModule.Customer',
+      values: { id: '9', name: 'New' },
+    })
+    expect(onResult.mock.calls[0]![0]).toEqual(
+      expect.objectContaining({
+        kind: 'select',
+        sql: 'SELECT * FROM customer',
+        entity: 'MyModule.Customer',
+        rows: [
+          ['1', 'Ada'],
+          ['9', 'New'],
+        ],
+      }),
+    )
   })
 })

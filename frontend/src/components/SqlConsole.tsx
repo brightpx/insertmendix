@@ -459,11 +459,13 @@ export function SqlConsole({
         // Tag the result with the queried table so the grid below edits that
         // table (its primary key drives Commit), not the previously selected one.
         const queried = resolveQueryEntity(query, entitiesRef.current)
-        onResult?.(
-          queried === undefined
-            ? next
-            : { ...next, entity: queried.entityName, table: queried.tableName },
-        )
+        onResult?.({
+          ...next,
+          sql: query,
+          ...(queried === undefined
+            ? {}
+            : { entity: queried.entityName, table: queried.tableName }),
+        })
       }
     } catch (queryError) {
       setError(errorMessage(queryError))
