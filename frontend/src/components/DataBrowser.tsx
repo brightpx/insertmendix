@@ -299,6 +299,7 @@ export function DataBrowser({
   const [gridScroll, setGridScroll] = useState({ top: 0, height: 0 })
   const [gridRowHeight, setGridRowHeight] = useState(DEFAULT_ROW_HEIGHT)
   const gridScrollRafRef = useRef(0)
+  const rowHeightsRef = useRef(new Map<number, number>())
 
   // A new console result starts from its first rows with no staged edits.
   useEffect(() => {
@@ -324,6 +325,7 @@ export function DataBrowser({
     activeQuerySqlRef.current =
       queryResult?.kind === 'select' ? queryResult.sql : undefined
     setGridScroll({ top: 0, height: 0 })
+    rowHeightsRef.current.clear()
     const scrollFrame = tableScrollRef.current
     if (scrollFrame !== null) {
       if (typeof scrollFrame.scrollTo === 'function') {
@@ -799,7 +801,26 @@ export function DataBrowser({
     gridWindowStart + gridWindowSize,
   )
 
-  // Refine the row-height estimate from the rows actually rendered.
+  // Spacer heights use the measured height of each row where known (rows
+  // already visited), falling back to the average estimate elsewhere.
+  // Using only the estimate made the spacers shift whenever the estimate
+  // changed, so the viewport jumped away from where the user scrolled.
+  const spacerHeightFor = (from: number, to: number): number => {
+    let sum = 0
+    const heights = rowHeightsRef.current
+    for (let index = from; index < to; index += 1) {
+      sum += heights.get(index) ?? gridRowHeight
+    }
+    return sum
+  }
+  const gridTopSpacerHeight = spacerHeightFor(0, gridWindowStart)
+  const gridBottomSpacerHeight = spacerHeightFor(
+    gridWindowEnd,
+    visibleQueryRows.length,
+  )
+
+  // Record the measured height of every rendered row (keyed by absolute
+  // index) and refine the average estimate for rows not yet visited.
   useEffect(() => {
     const frame = tableScrollRef.current
     if (frame === null) return
@@ -807,11 +828,16 @@ export function DataBrowser({
       '.console-result tbody tr:not(.grid-window-spacer):not(.data-new-row)',
     )
     if (rows.length === 0) return
-    let total = 0
-    rows.forEach((row) => {
-      total += row.getBoundingClientRect().height
+    rows.forEach((row, index) => {
+      const height = row.getBoundingClientRect().height
+      if (height > 0) rowHeightsRef.current.set(gridWindowStart + index, height)
     })
-    const average = total / rows.length
+    if (rowHeightsRef.current.size === 0) return
+    let total = 0
+    rowHeightsRef.current.forEach((height) => {
+      total += height
+    })
+    const average = total / rowHeightsRef.current.size
     if (average > 10 && Math.abs(average - gridRowHeight) > 0.5) {
       setGridRowHeight(average)
     }
@@ -1111,16 +1137,12 @@ export function DataBrowser({
             }}
             afterTable={
               <>
+                <div aria-hidden="true" style={{ height: gridBottomSpacerHeight }} />
                 <div ref={sentinelRef} className="infinite-sentinel" aria-hidden="true" />
-                <div
-                  aria-hidden="true"
-                  style={{
-                    height: (visibleQueryRows.length - gridWindowEnd) * gridRowHeight,
-                  }}
-                />
               </>
             }
             className="console-result"
+            rowNumberOffset={gridWindowStart}
             columns={queryGridColumns}
             rows={visibleQueryRows.slice(gridWindowStart, gridWindowEnd)}
             rowKey={(_row, rowIndex) =>
@@ -1231,7 +1253,7 @@ export function DataBrowser({
                   <tr className="grid-window-spacer" aria-hidden="true">
                     <td
                       colSpan={queryGridColumns.length + 1}
-                      style={{ height: gridWindowStart * gridRowHeight }}
+                      style={{ height: gridTopSpacerHeight }}
                     />
                   </tr>
                 )}

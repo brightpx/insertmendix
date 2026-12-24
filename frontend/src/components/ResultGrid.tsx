@@ -38,6 +38,9 @@ export interface ResultGridProps {
   renderActions?: (row: readonly (string | null)[], rowIndex: number) => ReactNode
   /** Shows a leading row-number column (1-based position in the full result). */
   rowNumbers?: boolean
+  /** Absolute index of the first rendered row (windowed grids pass their
+   * window start so row numbers stay continuous while scrolling). */
+  rowNumberOffset?: number
   /** Double-click handler for cells (e.g. edit a reference cell). */
   onCellDoubleClick?: (args: {
     row: readonly (string | null)[]
@@ -88,6 +91,7 @@ export function ResultGrid({
   extraRow,
   renderActions,
   rowNumbers = false,
+  rowNumberOffset = 0,
   onCellClick,
   onCellDoubleClick,
   className,
@@ -143,7 +147,9 @@ export function ResultGrid({
               }
               onClick={onRowClick === undefined ? undefined : () => onRowClick({ row, rowIndex })}
             >
-              {rowNumbers && <td className="row-number">{rowIndex + 1}</td>}
+              {rowNumbers && (
+                <td className="row-number">{rowNumberOffset + rowIndex + 1}</td>
+              )}
               {columns.map((column, columnIndex) => {
                 const value = row[columnIndex] ?? null
                 return (

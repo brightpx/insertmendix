@@ -420,6 +420,10 @@ describe('DataBrowser', () => {
     fireEvent.scroll(frame)
     expect(await screen.findByText('r110')).toBeInTheDocument()
     expect(screen.queryByText('r0')).not.toBeInTheDocument()
+    // Row numbers stay absolute within the window (start 94 -> first row #95).
+    expect(
+      document.querySelector('.console-result tbody tr td.row-number')?.textContent,
+    ).toBe('95')
   })
 
   it('loads later pages from the database and shows the true total beyond the loaded rows', async () => {
