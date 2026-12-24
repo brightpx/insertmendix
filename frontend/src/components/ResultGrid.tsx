@@ -50,6 +50,10 @@ export interface ResultGridProps {
   /** Ref to the horizontal scroll container (for the fixed footer scrollbar). */
   scrollRef?: Ref<HTMLDivElement>
   onScroll?: (event: UIEvent<HTMLDivElement>) => void
+  /** Gives the scroll container a fixed framed height with its own scrolling. */
+  framed?: boolean
+  /** Rendered inside the scroll container after the table (load sentinel). */
+  afterTable?: ReactNode
 }
 
 /**
@@ -73,9 +77,15 @@ export function ResultGrid({
   className,
   scrollRef,
   onScroll,
+  framed = false,
+  afterTable,
 }: ResultGridProps) {
   return (
-    <div className="table-scroll" ref={scrollRef} onScroll={onScroll}>
+    <div
+      className={`table-scroll${framed ? ' table-scroll-framed' : ''}`}
+      ref={scrollRef}
+      onScroll={onScroll}
+    >
       <table className={`data-table${className ? ` ${className}` : ''}`}>
         <thead>
           <tr>
@@ -139,6 +149,7 @@ export function ResultGrid({
           ))}
         </tbody>
       </table>
+      {afterTable}
     </div>
   )
 }

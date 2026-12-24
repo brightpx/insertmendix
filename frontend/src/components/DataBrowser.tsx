@@ -544,7 +544,7 @@ export function DataBrowser({
           setPage((current) => current + 1)
         }
       },
-      { rootMargin: '200px' },
+      { root: tableScrollRef.current ?? undefined, rootMargin: '200px' },
     )
     observer.observe(sentinel)
     return () => observer.disconnect()
@@ -768,8 +768,10 @@ export function DataBrowser({
           </div>
           <ResultGrid
             rowNumbers
+            framed
             scrollRef={tableScrollRef}
             onScroll={handleTableScroll}
+            afterTable={<div ref={sentinelRef} className="infinite-sentinel" aria-hidden="true" />}
             className="console-result"
             columns={queryGridColumns}
             rows={visibleQueryRows}
@@ -893,7 +895,6 @@ export function DataBrowser({
                 : undefined
             }
           />
-          <div ref={sentinelRef} className="infinite-sentinel" aria-hidden="true" />
         </>
       ) : entity === '' ? (
         <p className="insert-hint">Select a table to browse its data.</p>
@@ -907,8 +908,10 @@ export function DataBrowser({
 
           <ResultGrid
             rowNumbers
+            framed
             scrollRef={tableScrollRef}
             onScroll={handleTableScroll}
+            afterTable={<div ref={sentinelRef} className="infinite-sentinel" aria-hidden="true" />}
             columns={data.columns}
             rows={data.rows.map((row) =>
               data.columns.map((column) => row[column.name] ?? null),
@@ -1046,8 +1049,6 @@ export function DataBrowser({
           />
 
           {data.rows.length === 0 && !adding && <p className="insert-hint">No rows found.</p>}
-
-          <div ref={sentinelRef} className="infinite-sentinel" aria-hidden="true" />
         </>
       )}
 

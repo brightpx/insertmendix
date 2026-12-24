@@ -1686,3 +1686,34 @@ textarea:focus {
   max-width: none;
   margin: 14px 0 0;
 }
+
+/* Framed grid: the table scrolls inside its own box instead of scrolling
+   the whole page; the header row stays pinned to the top of the frame. */
+.table-scroll-framed {
+  max-height: min(max(300px, calc(100vh - 360px)), 640px);
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: rgba(2, 6, 18, 0.25);
+}
+
+.table-scroll-framed thead th {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+}
+
+.table-scroll-framed thead th.row-number {
+  z-index: 6;
+}
+
+/* Sticky headers need border-collapse: separate (collapse breaks sticky). */
+.table-scroll-framed .data-table {
+  border-collapse: separate;
+  border-spacing: 0;
+}
+
+/* Horizontal scrollbar sits above the footer status text. */
+.data-footer-hscroll {
+  order: -1;
+}
