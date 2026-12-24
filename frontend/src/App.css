@@ -2075,3 +2075,10 @@ textarea:focus {
   outline-offset: 2px;
   border-radius: 6px;
 }
+
+/* Tighter table rows (line-height kept generous so Thai glyphs never clip). */
+.data-table th,
+.data-table td {
+  padding: 2px 6px;
+  line-height: 1.45;
+}
