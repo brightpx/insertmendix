@@ -4,6 +4,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type DragEvent as ReactDragEvent,
   type MouseEvent as ReactMouseEvent,
 } from 'react'
 import {
@@ -34,10 +35,12 @@ import {
 import {
   applyAutoAliases,
   computeSqlSuggestions,
+  droppedSelectStar,
   parseTableAliases,
   resolveEntityForName,
   resolveQueryEntity,
   runnableSql,
+  TABLE_DRAG_TYPE,
   WORD_BEFORE_DOT,
 } from '../sqlSuggestions'
 import { BusyButton } from './BusyButton'
@@ -227,6 +230,10 @@ export function SqlConsole({
   const [sql, setSql] = useState(initialTabSql)
   const [result, setResult] = useState<ConsoleQueryResult | null>(null)
   const [hasSelection, setHasSelection] = useState(false)
+  const [tableDragActive, setTableDragActive] = useState(false)
+  // Nested dragenter/dragleave pairs inside the box (content, gutter,
+  // scroller) keep the drop highlight on until the drag really leaves.
+  const tableDragDepthRef = useRef(0)
   const [error, setError] = useState('')
   const [running, setRunning] = useState(false)
   const [editorHeight, setEditorHeight] = useState<number | null>(() => {
@@ -588,6 +595,69 @@ export function SqlConsole({
     handleRunRef.current = handleRun
   })
 
+  /**
+   * The whole code box - not just the text lines - accepts a dragged table:
+   * dropping anywhere in it turns the table into a SELECT * FROM statement.
+   */
+  function hasTableDrag(event: ReactDragEvent<HTMLDivElement>): boolean {
+    const types = event.dataTransfer?.types
+    return types !== undefined && Array.from(types).includes(TABLE_DRAG_TYPE)
+  }
+
+  function handleTableDragEnter(event: ReactDragEvent<HTMLDivElement>) {
+    if (!hasTableDrag(event)) return
+    tableDragDepthRef.current += 1
+    setTableDragActive(true)
+  }
+
+  function handleTableDragOver(event: ReactDragEvent<HTMLDivElement>) {
+    if (!hasTableDrag(event)) return
+    event.preventDefault()
+    if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy'
+    setTableDragActive(true)
+  }
+
+  function handleTableDragLeave() {
+    // No dataTransfer.types check here: dragleave must always balance a
+    // dragenter, and a stray leave on an idle box only clears an off state.
+    tableDragDepthRef.current = Math.max(0, tableDragDepthRef.current - 1)
+    if (tableDragDepthRef.current === 0) setTableDragActive(false)
+  }
+
+  function handleTableDrop(event: ReactDragEvent<HTMLDivElement>) {
+    const tableName = event.dataTransfer?.getData(TABLE_DRAG_TYPE).trim() ?? ''
+    const view = viewRef.current
+    if (tableName === '' || view === null) return
+    event.preventDefault()
+    event.stopPropagation()
+    tableDragDepthRef.current = 0
+    setTableDragActive(false)
+    const main = view.state.selection.main
+    // Dropping in the empty area below the text lines (or in jsdom) has no
+    // coordinates: replace the selection when there is one, else append.
+    let at: number | null = null
+    try {
+      at = view.posAtCoords({ x: event.clientX, y: event.clientY })
+    } catch {
+      at = null
+    }
+    const hasSelection = main.to > main.from
+    const from = at ?? (hasSelection ? main.from : view.state.doc.length)
+    const to = at ?? (hasSelection ? main.to : view.state.doc.length)
+    const { insert, cursor } = droppedSelectStar(
+      view.state.doc.toString(),
+      from,
+      to,
+      tableName,
+    )
+    view.dispatch({
+      changes: { from, to, insert },
+      selection: { anchor: cursor },
+      scrollIntoView: true,
+    })
+    view.focus()
+  }
+
   if (databaseName === '') {
     return (
       <section className="panel sql-console">
@@ -658,8 +728,12 @@ export function SqlConsole({
           <label htmlFor={queryFieldId}>SQL query</label>
           <div
             ref={containerRef}
-            className="sql-editor-host"
+            className={tableDragActive ? 'sql-editor-host is-table-drop-target' : 'sql-editor-host'}
             style={editorHeight === null ? undefined : { height: editorHeight }}
+            onDragEnter={handleTableDragEnter}
+            onDragOver={handleTableDragOver}
+            onDragLeave={handleTableDragLeave}
+            onDrop={handleTableDrop}
           />
           <div
             className="sql-resize-handle"

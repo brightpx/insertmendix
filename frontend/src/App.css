@@ -349,6 +349,11 @@ input::placeholder {
   border-radius: 6px;
   background: transparent;
   border: 1px solid transparent;
+  cursor: grab;
+}
+
+.table-item:active:not(:disabled) {
+  cursor: grabbing;
 }
 
 .table-item:hover:not(:disabled) {
@@ -861,6 +866,11 @@ input::placeholder {
 
 .sql-editor-host .cm-editor {
   max-height: 320px;
+}
+
+.sql-editor-host.is-table-drop-target .cm-editor {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.25);
 }
 
 .sql-editor-host .cm-scroller {

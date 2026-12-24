@@ -18,6 +18,35 @@ export function runnableSql(
 }
 
 /**
+ * Drag type under which a sidebar table is carried to the SQL Console:
+ * the payload is the physical table name, and dropping it inserts a
+ * `SELECT * FROM <table>` statement at the drop point.
+ */
+export const TABLE_DRAG_TYPE = 'application/x-insertmendix-table'
+
+/** The statement a dropped table becomes. */
+export function selectStarSql(tableName: string): string {
+  return `SELECT * FROM ${tableName}`
+}
+
+/**
+ * The text/caret for inserting a dropped table's SELECT * over [from, to):
+ * surrounded by spaces when it lands next to non-space text, so it never
+ * glues onto neighbouring SQL.
+ */
+export function droppedSelectStar(
+  text: string,
+  from: number,
+  to: number,
+  tableName: string,
+): { insert: string; cursor: number } {
+  const before = from > 0 ? (text[from - 1] ?? '') : ''
+  const after = to < text.length ? (text[to] ?? '') : ''
+  const insert = `${before !== '' && !/\s/.test(before) ? ' ' : ''}${selectStarSql(tableName)}${after !== '' && !/\s/.test(after) ? ' ' : ''}`
+  return { insert, cursor: from + insert.length }
+}
+
+/**
  * Table/column autocomplete for the SQL Console, following the approach of
  * @codemirror/lang-sql's schema completion: keywords come from lang-sql
  * itself, while tables and columns come from the connected database's

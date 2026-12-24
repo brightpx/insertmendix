@@ -6,6 +6,7 @@ import {
   computeSqlSuggestions,
   resolveQueryEntity,
   runnableSql,
+  TABLE_DRAG_TYPE,
 } from '../sqlSuggestions'
 import { SqlConsole } from './SqlConsole'
 
@@ -341,6 +342,39 @@ describe('SqlConsole', () => {
     )
     expect(screen.getByLabelText('SQL query')).toHaveTextContent('SELECT * FROM [parcc$idtype]')
     expect(screen.getByRole('tab', { name: 'Query 1' })).toBeInTheDocument()
+  })
+
+  it('accepts a dragged table anywhere in the code box, not just the text lines', () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        jsonResponse({ kind: 'select', columns: [], rows: [], rowCount: 0, durationMs: 1 }),
+      ),
+    )
+    localStorage.removeItem('insertmendix.sqlConsole.tabs.v1')
+    render(
+      <SqlConsole databaseName="mendix" entities={entities} dialect="postgres" initialSql="" />,
+    )
+
+    const host = document.querySelector('.sql-editor-host')!
+    const dataTransfer = {
+      types: [TABLE_DRAG_TYPE],
+      getData: (type: string) => (type === TABLE_DRAG_TYPE ? 'cc$customer' : ''),
+    }
+    fireEvent.dragOver(host, { dataTransfer })
+    expect(host).toHaveClass('is-table-drop-target')
+
+    // Drop on the wrapper itself (the empty area below the text lines has no
+    // CodeMirror coordinates): still inserts the SELECT at the end.
+    fireEvent.drop(host, { dataTransfer, clientX: 5, clientY: 5 })
+    expect(host).not.toHaveClass('is-table-drop-target')
+    expect(screen.getByLabelText('SQL query')).toHaveTextContent('SELECT * FROM cc$customer')
+
+    fireEvent.dragOver(host, { dataTransfer })
+    fireEvent.drop(host, { dataTransfer, clientX: 5, clientY: 5 })
+    expect(screen.getByLabelText('SQL query')).toHaveTextContent(
+      'SELECT * FROM cc$customer SELECT * FROM cc$customer',
+    )
   })
 
   it('keeps multiple query tabs, switches between them and autosaves them', async () => {

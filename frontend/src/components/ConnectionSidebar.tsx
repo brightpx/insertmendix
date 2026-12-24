@@ -2,6 +2,7 @@ import { useId, useState } from 'react'
 import type { EntitySummary } from '../api/client'
 import { savedSummary, type SavedConnection } from '../connectionForm'
 import { paginate } from '../pagination'
+import { TABLE_DRAG_TYPE } from '../sqlSuggestions'
 import { Icon } from './Icon'
 import { Pager } from './Pager'
 
@@ -152,9 +153,20 @@ export function ConnectionSidebar({
                         type="button"
                         className={selected ? 'table-item is-selected' : 'table-item'}
                         data-entity={entity.entityName}
-                        title={label}
+                        title={
+                          entity.specialization
+                            ? label
+                            : `${label} — drag into the SQL Console to create a SELECT * query`
+                        }
                         aria-pressed={selected}
                         disabled={entity.specialization}
+                        draggable={!entity.specialization}
+                        onDragStart={(event) => {
+                          // Only our own type: a text/plain payload would also be
+                          // dropped by CodeMirror's own text handler, inserting twice.
+                          event.dataTransfer.setData(TABLE_DRAG_TYPE, entity.tableName)
+                          event.dataTransfer.effectAllowed = 'copy'
+                        }}
                         onClick={() => onSelectEntity(entity.entityName)}
                       >
                         <span className="table-item-name">{entity.entityName}</span>
