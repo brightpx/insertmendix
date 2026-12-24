@@ -28,6 +28,7 @@ import {
   computeSqlSuggestions,
   parseTableAliases,
   resolveEntityForName,
+  resolveQueryEntity,
   WORD_BEFORE_DOT,
 } from '../sqlSuggestions'
 import { BusyButton } from './BusyButton'
@@ -277,7 +278,16 @@ export function SqlConsole({
     try {
       const next = await runConsoleQuery(query)
       setResult(next)
-      if (next.kind === 'select') onResult?.(next)
+      if (next.kind === 'select') {
+        // Tag the result with the queried table so the grid below edits that
+        // table (its primary key drives Commit), not the previously selected one.
+        const queried = resolveQueryEntity(query, entitiesRef.current)
+        onResult?.(
+          queried === undefined
+            ? next
+            : { ...next, entity: queried.entityName, table: queried.tableName },
+        )
+      }
     } catch (queryError) {
       setError(errorMessage(queryError))
     } finally {

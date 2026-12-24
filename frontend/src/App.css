@@ -999,3 +999,12 @@ input::placeholder {
     justify-content: flex-start;
   }
 }
+
+.infinite-sentinel {
+  height: 1px;
+}
+
+.infinite-status {
+  color: #64748f;
+  text-align: center;
+}

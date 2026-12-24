@@ -72,10 +72,14 @@ component and the existing connection session (PostgreSQL and SQL Server):
   autocomplete - keywords (typing `se` offers `SELECT`), tables after
   `FROM`/`JOIN` (typing `cc.` lists tables containing `cc`), and columns after
   a table/alias dot, all from the connected database. Run SELECT queries and
-  view results (first 1,000 rows) with duration and CSV download; write
-  statements (INSERT/UPDATE/DELETE/DDL) run directly in a transaction.
-- **Data Browser**: pick any table, page through rows (25/page), search across
-  all columns, sort by clicking a column, click cells to stage edits and
+  view results (first 1,000 rows) with duration and CSV download in the Data
+  Browser grid below; when the query reads from one catalog table, that table
+  picker is replaced by the queried table and its rows edit/commit exactly
+  like browsed rows. Write statements (INSERT/UPDATE/DELETE/DDL) run directly
+  in a transaction.
+- **Data Browser**: pick any table, scroll through rows (20 at a time,
+  auto-loaded as you reach the bottom), search across all columns, sort by
+  clicking a column, click cells to stage edits and
   **Commit changes** (or **Discard changes**), **Add row**, and **Delete** with
   confirmation. Tables without a primary key are read-only; values are sent
   as parameters and identifiers come from metadata. **Export CSV** / **Export

@@ -55,6 +55,23 @@ export function resolveEntityForName(
   return matches[0]
 }
 
+/**
+ * The entity a query reads from: the first FROM/JOIN table that resolves to
+ * the catalog. Used to point the Data Browser grid (and its Commit action)
+ * at the queried table instead of whatever table was selected before.
+ */
+export function resolveQueryEntity(
+  text: string,
+  entities: readonly EntitySummary[],
+): EntitySummary | undefined {
+  const aliases = parseTableAliases(text)
+  for (const tableName of aliases.values()) {
+    const entity = resolveEntityForName(entities, tableName, aliases)
+    if (entity !== undefined) return entity
+  }
+  return undefined
+}
+
 function tableCompletions(
   entities: readonly EntitySummary[],
   fragment: string,

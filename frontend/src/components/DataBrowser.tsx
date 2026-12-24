@@ -1,18 +1,18 @@
-import { useEffect, useId, useState, type FormEvent } from 'react'
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import {
   commitConsoleChanges,
   deleteConsoleRow,
   getConsoleRows,
+  getConsoleTable,
   insertConsoleRow,
   type ConsoleQueryResult,
   type ConsoleRowsPage,
+  type ConsoleTable,
   type EntitySummary,
 } from '../api/client'
-import { paginate } from '../pagination'
 import { BusyButton } from './BusyButton'
 import { Icon } from './Icon'
 import { ResultGrid } from './ResultGrid'
-import { Pager } from './Pager'
 
 export interface DataBrowserProps {
   /** The entity selected in the sidebar (or in this page's table picker). */
@@ -33,21 +33,36 @@ function csvCell(value: string | null): string {
   return /[",\r\n]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value
 }
 
-const PAGE_SIZE = 25
+const PAGE_SIZE = 20
+const QUERY_BATCH = 20
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
 
-function keyOf(data: ConsoleRowsPage, row: Record<string, string | null>): string {
-  return JSON.stringify(data.primaryKeys.map((pk) => row[pk] ?? ''))
+function rowValue(row: Record<string, string | null>, name: string): string | null {
+  if (name in row) return row[name] ?? null
+  const actual = Object.keys(row).find((key) => key.toLowerCase() === name.toLowerCase())
+  return actual === undefined ? null : (row[actual] ?? null)
 }
 
-function keyObject(
-  data: ConsoleRowsPage,
+function keyOfPk(primaryKeys: readonly string[], row: Record<string, string | null>): string {
+  return JSON.stringify(primaryKeys.map((pk) => rowValue(row, pk) ?? ''))
+}
+
+function keyObjectPk(
+  primaryKeys: readonly string[],
   row: Record<string, string | null>,
 ): Record<string, string> {
-  return Object.fromEntries(data.primaryKeys.map((pk) => [pk, row[pk] ?? '']))
+  return Object.fromEntries(primaryKeys.map((pk) => [pk, rowValue(row, pk) ?? '']))
+}
+
+/** Turns a query result row (array form) into a column-name record. */
+function recordFromColumns(
+  columns: readonly string[],
+  row: readonly (string | null)[],
+): Record<string, string | null> {
+  return Object.fromEntries(columns.map((name, index) => [name, row[index] ?? null]))
 }
 
 interface StagedRow {
@@ -74,12 +89,15 @@ export function DataBrowser({
 
   const [data, setData] = useState<ConsoleRowsPage | null>(null)
   const [page, setPage] = useState(1)
-  const [queryPage, setQueryPage] = useState(1)
+  const sentinelRef = useRef<HTMLDivElement | null>(null)
 
-  // A new console result starts on its first page.
-  useEffect(() => {
-    setQueryPage(1)
-  }, [queryResult])
+  // A SELECT result from the console replaces the browse grid; its rows are
+  // kept locally so committed cell edits can be applied in place.
+  const queryMode = queryResult?.kind === 'select'
+  const queryEntity = queryMode ? queryResult.entity : undefined
+  const [queryRowsLocal, setQueryRowsLocal] = useState<(string | null)[][]>([])
+  const [queryVisibleCount, setQueryVisibleCount] = useState(QUERY_BATCH)
+  const [queryTable, setQueryTable] = useState<ConsoleTable | null>(null)
   const [sort, setSort] = useState('')
   const [dir, setDir] = useState<'asc' | 'desc'>('asc')
   const [searchInput, setSearchInput] = useState('')
@@ -100,6 +118,35 @@ export function DataBrowser({
   const [newRow, setNewRow] = useState<Record<string, string>>({})
   const [pendingDelete, setPendingDelete] = useState<string | null>(null)
 
+  // A new console result starts from its first rows with no staged edits.
+  useEffect(() => {
+    setQueryVisibleCount(QUERY_BATCH)
+    setQueryRowsLocal(
+      queryResult?.kind === 'select' ? (queryResult.rows ?? []).map((row) => [...row]) : [],
+    )
+    setQueryTable(null)
+    setStaged({})
+    setActiveCell(null)
+    setPendingDelete(null)
+  }, [queryResult])
+
+  // The queried table's metadata (primary key, types) makes its result rows
+  // editable exactly like browsed rows when the PK column is in the result.
+  useEffect(() => {
+    if (!queryMode || queryEntity === undefined || databaseName === '') return
+    let cancelled = false
+    getConsoleTable(queryEntity)
+      .then((table) => {
+        if (!cancelled) setQueryTable(table)
+      })
+      .catch(() => {
+        if (!cancelled) setQueryTable(null)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [queryMode, queryEntity, databaseName])
+
   useEffect(() => {
     if (entity === '' || databaseName === '') return
     let cancelled = false
@@ -111,7 +158,19 @@ export function DataBrowser({
     })
       .then((next) => {
         if (cancelled) return
-        setData(next)
+        // Pages past the first append (infinite scroll); page 1 replaces.
+        setData((previous) => {
+          if (next.page === 1 || previous === null || previous.entity !== next.entity) {
+            return next
+          }
+          const seen = new Set(
+            previous.rows.map((row) => keyOfPk(next.primaryKeys, row)),
+          )
+          const appended = next.rows.filter(
+            (row) => !seen.has(keyOfPk(next.primaryKeys, row)),
+          )
+          return { ...next, rows: [...previous.rows, ...appended] }
+        })
         setError('')
         if (next.page !== page) setPage(next.page)
       })
@@ -137,13 +196,9 @@ export function DataBrowser({
     setCommitNotice('')
   }
 
-  function changePage(nextPage: number) {
-    beginChange()
-    setPage(nextPage)
-  }
-
   function reload() {
     beginChange()
+    setPage(1)
     setReloadKey((value) => value + 1)
   }
 
@@ -172,10 +227,14 @@ export function DataBrowser({
     setPage(1)
   }
 
-  function startCell(row: Record<string, string | null>, column: { name: string; primaryKey?: boolean }) {
-    if (data === null || column.primaryKey || adding || saving) return
-    if (data.primaryKeys.length === 0) return
-    setActiveCell({ rowKey: keyOf(data, row), column: column.name })
+  function startCell(
+    row: Record<string, string | null>,
+    column: { name: string; primaryKey?: boolean },
+    primaryKeys: readonly string[],
+  ) {
+    if (column.primaryKey || adding || saving) return
+    if (primaryKeys.length === 0) return
+    setActiveCell({ rowKey: keyOfPk(primaryKeys, row), column: column.name })
     setPendingDelete(null)
     setError('')
     setCommitNotice('')
@@ -185,13 +244,13 @@ export function DataBrowser({
     row: Record<string, string | null>,
     columnName: string,
     value: string,
+    primaryKeys: readonly string[],
   ) {
-    if (data === null) return
-    const rowKey = keyOf(data, row)
+    const rowKey = keyOfPk(primaryKeys, row)
     setStaged((current) => {
-      const existing = current[rowKey] ?? { key: keyObject(data, row), changes: {} }
+      const existing = current[rowKey] ?? { key: keyObjectPk(primaryKeys, row), changes: {} }
       const changes = { ...existing.changes }
-      const original = row[columnName] ?? ''
+      const original = rowValue(row, columnName) ?? ''
       if (value === original) delete changes[columnName]
       else changes[columnName] = value
       const next = { ...current }
@@ -202,9 +261,12 @@ export function DataBrowser({
     setCommitNotice('')
   }
 
-  function revertCell(row: Record<string, string | null>, columnName: string) {
-    if (data === null) return
-    const rowKey = keyOf(data, row)
+  function revertCell(
+    row: Record<string, string | null>,
+    columnName: string,
+    primaryKeys: readonly string[],
+  ) {
+    const rowKey = keyOfPk(primaryKeys, row)
     setStaged((current) => {
       const existing = current[rowKey]
       if (existing === undefined) return current
@@ -301,22 +363,83 @@ export function DataBrowser({
 
   async function commitChanges() {
     if (stagedRows.length === 0) return
+    // In query mode the edits belong to the queried table, not the browsed one.
+    const activeEntity = queryMode && queryTable !== null ? queryTable.entity : entity
+    const pending = stagedRows
     setSaving(true)
     setError('')
     setCommitNotice('')
     try {
       const result = await commitConsoleChanges(
-        entity,
-        stagedRows.map((entry) => ({ key: entry.key, changes: entry.changes })),
+        activeEntity,
+        pending.map((entry) => ({ key: entry.key, changes: entry.changes })),
       )
       setStaged({})
       setActiveCell(null)
-      reload()
+      if (queryMode && queryTable !== null) {
+        // Apply the committed values to the local query rows in place.
+        const queryColumns = queryResult.columns ?? []
+        const pendingByKey = new Map(
+          pending.map((entry) => [
+            keyOfPk(queryTable.primaryKeys, entry.key),
+            entry.changes,
+          ]),
+        )
+        setQueryRowsLocal((rows) =>
+          rows.map((row) => {
+            const record = recordFromColumns(queryColumns, row)
+            const changes = pendingByKey.get(keyOfPk(queryTable.primaryKeys, record))
+            if (changes === undefined) return row
+            const nextRow = [...row]
+            for (const [columnName, value] of Object.entries(changes)) {
+              const index = queryColumns.findIndex(
+                (name) => name.toLowerCase() === columnName.toLowerCase(),
+              )
+              if (index >= 0) nextRow[index] = value
+            }
+            return nextRow
+          }),
+        )
+      } else {
+        reload()
+      }
       setCommitNotice(
         `Committed ${result.cells} cell ${result.cells === 1 ? 'change' : 'changes'} across ${result.updated} ${result.updated === 1 ? 'row' : 'rows'}.`,
       )
     } catch (commitError) {
       setError(errorMessage(commitError))
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  /** Deletes a row shown from a query result, from the queried table. */
+  async function confirmDeleteQuery(row: Record<string, string | null>) {
+    if (queryTable === null) return
+    const rowKey = keyOfPk(queryTable.primaryKeys, row)
+    setSaving(true)
+    setError('')
+    try {
+      await deleteConsoleRow(queryTable.entity, keyObjectPk(queryTable.primaryKeys, row))
+      setPendingDelete(null)
+      setActiveCell(null)
+      setQueryRowsLocal((rows) =>
+        rows.filter(
+          (entry) =>
+            keyOfPk(
+              queryTable.primaryKeys,
+              recordFromColumns(queryResult?.columns ?? [], entry),
+            ) !== rowKey,
+        ),
+      )
+      setStaged((current) => {
+        if (!(rowKey in current)) return current
+        const next = { ...current }
+        delete next[rowKey]
+        return next
+      })
+    } catch (deleteError) {
+      setError(errorMessage(deleteError))
     } finally {
       setSaving(false)
     }
@@ -350,10 +473,10 @@ export function DataBrowser({
     setSaving(true)
     setError('')
     try {
-      await deleteConsoleRow(entity, keyObject(data, row))
+      await deleteConsoleRow(entity, keyObjectPk(data.primaryKeys, row))
       setPendingDelete(null)
       setActiveCell(null)
-      const rowKey = keyOf(data, row)
+      const rowKey = keyOfPk(data.primaryKeys, row)
       setStaged((current) => {
         if (!(rowKey in current)) return current
         const next = { ...current }
@@ -368,6 +491,31 @@ export function DataBrowser({
     }
   }
 
+  // Infinite scroll: when the sentinel after the grid enters the viewport,
+  // load the next batch (next server page, or the next slice of query rows).
+  useEffect(() => {
+    const sentinel = sentinelRef.current
+    if (sentinel === null || typeof IntersectionObserver === 'undefined') return
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (!entries.some((entry) => entry.isIntersecting)) return
+        if (queryMode) {
+          if (queryVisibleCount < queryRowsLocal.length) {
+            setQueryVisibleCount((count) =>
+              Math.min(count + QUERY_BATCH, queryRowsLocal.length),
+            )
+          }
+        } else if (data !== null && !loading && data.rows.length < data.total) {
+          setLoading(true)
+          setPage((current) => current + 1)
+        }
+      },
+      { rootMargin: '200px' },
+    )
+    observer.observe(sentinel)
+    return () => observer.disconnect()
+  }, [queryMode, queryVisibleCount, queryRowsLocal.length, data, loading])
+
   if (databaseName === '') {
     return (
       <section className="panel data-browser">
@@ -378,18 +526,36 @@ export function DataBrowser({
   }
 
   const editable = data !== null && data.primaryKeys.length > 0
-  const pageStart = data === null ? 0 : (data.page - 1) * data.pageSize
 
-  // A SELECT result from the SQL Console replaces the browse grid below.
-  const queryMode = queryResult?.kind === 'select'
-  const queryRows = queryMode ? (queryResult.rows ?? []) : []
-  const queryInfo = queryMode ? paginate(queryRows, queryPage, PAGE_SIZE) : null
+  // A SELECT result from the SQL Console replaces the browse grid below,
+  // edited against the queried table's own metadata when it has one.
+  const queryColumnsRaw = queryMode ? (queryResult.columns ?? []) : []
+  const queryMetaByName = new Map(
+    (queryTable?.columns ?? []).map((column) => [column.name.toLowerCase(), column]),
+  )
+  const queryGridColumns = queryColumnsRaw.map((name) => {
+    const meta = queryMetaByName.get(name.toLowerCase())
+    return {
+      name,
+      dataType: meta?.dataType,
+      primaryKey: meta?.primaryKey ?? false,
+    }
+  })
+  const queryPrimaryKeys = queryTable?.primaryKeys ?? []
+  const queryEditable =
+    queryMode &&
+    queryTable !== null &&
+    queryPrimaryKeys.length > 0 &&
+    queryPrimaryKeys.every((pk) =>
+      queryColumnsRaw.some((name) => name.toLowerCase() === pk.toLowerCase()),
+    )
+  const visibleQueryRows = queryRowsLocal.slice(0, queryVisibleCount)
   const queryCsvHref =
     queryMode && queryResult.columns !== undefined
       ? `data:text/csv;charset=utf-8,${encodeURIComponent(
           `\uFEFF${[
             queryResult.columns.map(csvCell).join(','),
-            ...queryRows.map((row) => row.map(csvCell).join(',')),
+            ...queryRowsLocal.map((row) => row.map(csvCell).join(',')),
           ].join('\r\n')}`,
         )}`
       : ''
@@ -399,10 +565,18 @@ export function DataBrowser({
       <h2>Data Browser</h2>
       <p className="insert-hint">
         {queryMode ? (
-          <>
-            SQL query result below (read-only). Press <strong>Back to browse</strong> to return
-            to editing the selected table.
-          </>
+          queryEditable ? (
+            <>
+              SQL query result below — click a cell to edit it, then press{' '}
+              <strong>Commit changes</strong>. Press <strong>Back to browse</strong> to return to
+              the selected table.
+            </>
+          ) : (
+            <>
+              SQL query result below (read-only; this result has no editable primary key). Press{' '}
+              <strong>Back to browse</strong> to return to editing the selected table.
+            </>
+          )
         ) : (
           <>
             Click a cell to edit it, then press <strong>Commit changes</strong> to save all edits
@@ -412,21 +586,23 @@ export function DataBrowser({
       </p>
 
       <div className="data-toolbar">
-        <div className="form-field data-table-picker">
-          <label htmlFor={tableSelectId}>Table</label>
-          <select
-            id={tableSelectId}
-            value={entity}
-            onChange={(event) => onSelectEntity(event.target.value)}
-          >
-            <option value="">Select a table</option>
-            {entities.map((entry) => (
-              <option key={entry.entityName} value={entry.entityName} disabled={entry.specialization}>
-                {entry.entityName}
-              </option>
-            ))}
-          </select>
-        </div>
+        {!queryMode && (
+          <div className="form-field data-table-picker">
+            <label htmlFor={tableSelectId}>Table</label>
+            <select
+              id={tableSelectId}
+              value={entity}
+              onChange={(event) => onSelectEntity(event.target.value)}
+            >
+              <option value="">Select a table</option>
+              {entities.map((entry) => (
+                <option key={entry.entityName} value={entry.entityName} disabled={entry.specialization}>
+                  {entry.entityName}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
 
         <form className="data-search" onSubmit={handleSearch}>
           <div className="form-field">
@@ -469,7 +645,7 @@ export function DataBrowser({
           <button
             type="button"
             onClick={() => void commitChanges()}
-            disabled={stagedCount === 0 || saving || busy || queryMode}
+            disabled={stagedCount === 0 || saving || busy}
           >
             <Icon name="check" />
             Commit changes
@@ -477,7 +653,7 @@ export function DataBrowser({
           <button
             type="button"
             onClick={discardChanges}
-            disabled={stagedCount === 0 || saving || busy || queryMode}
+            disabled={stagedCount === 0 || saving || busy}
           >
             <Icon name="undo" />
             Discard changes
@@ -533,12 +709,18 @@ export function DataBrowser({
         </p>
       )}
 
-      {queryMode && queryInfo !== null ? (
+      {queryMode ? (
         <>
           <div className="data-query-actions">
             <p className="insert-hint">
-              Query result · {queryResult.rowCount ?? queryRows.length}{' '}
-              {(queryResult.rowCount ?? queryRows.length) === 1 ? 'row' : 'rows'} ·{' '}
+              Query result
+              {queryTable !== null && ` · ${queryTable.entity} · table ${queryTable.table}`}
+              {queryTable === null &&
+                queryResult.entity !== undefined &&
+                ` · ${queryResult.entity}`}
+              {' · '}
+              {queryResult.rowCount ?? queryRowsLocal.length}{' '}
+              {(queryResult.rowCount ?? queryRowsLocal.length) === 1 ? 'row' : 'rows'} ·{' '}
               {queryResult.durationMs} ms
               {queryResult.truncated === true && ' (showing the first 1,000 rows)'}
             </p>
@@ -552,17 +734,136 @@ export function DataBrowser({
           </div>
           <ResultGrid
             className="console-result"
-            columns={(queryResult.columns ?? []).map((name) => ({ name }))}
-            rows={queryInfo.items}
+            columns={queryGridColumns}
+            rows={visibleQueryRows}
+            rowKey={
+              queryEditable
+                ? (_row, rowIndex) =>
+                    keyOfPk(
+                      queryPrimaryKeys,
+                      recordFromColumns(queryColumnsRaw, visibleQueryRows[rowIndex]!),
+                    )
+                : undefined
+            }
+            cellClassName={({ rowIndex, column }) => {
+              const record = recordFromColumns(
+                queryColumnsRaw,
+                visibleQueryRows[rowIndex]!,
+              )
+              const rowKey = keyOfPk(queryPrimaryKeys, record)
+              const hasStaged = Object.prototype.hasOwnProperty.call(
+                staged[rowKey]?.changes ?? {},
+                column.name,
+              )
+              return [
+                'data-cell',
+                column.primaryKey || !queryEditable ? 'is-readonly' : 'is-editable',
+                hasStaged ? 'is-dirty' : '',
+              ]
+                .filter(Boolean)
+                .join(' ')
+            }}
+            onCellClick={
+              queryEditable
+                ? ({ rowIndex, column }) =>
+                    startCell(
+                      recordFromColumns(queryColumnsRaw, visibleQueryRows[rowIndex]!),
+                      column,
+                      queryPrimaryKeys,
+                    )
+                : undefined
+            }
+            renderCell={({ rowIndex, column }) => {
+              const record = recordFromColumns(
+                queryColumnsRaw,
+                visibleQueryRows[rowIndex]!,
+              )
+              const rowKey = keyOfPk(queryPrimaryKeys, record)
+              const rowChanges = staged[rowKey]?.changes ?? {}
+              const hasStaged = Object.prototype.hasOwnProperty.call(
+                rowChanges,
+                column.name,
+              )
+              const display = hasStaged
+                ? rowChanges[column.name]
+                : record[column.name]
+              const isActive =
+                activeCell?.rowKey === rowKey && activeCell.column === column.name
+              if (isActive) {
+                return (
+                  <input
+                    autoFocus
+                    aria-label={`${column.name} row ${rowIndex + 1}`}
+                    value={display ?? ''}
+                    onChange={(event) =>
+                      updateCell(record, column.name, event.target.value, queryPrimaryKeys)
+                    }
+                    onBlur={() => setActiveCell(null)}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Enter') setActiveCell(null)
+                      if (event.key === 'Escape') {
+                        event.preventDefault()
+                        revertCell(record, column.name, queryPrimaryKeys)
+                      }
+                    }}
+                  />
+                )
+              }
+              return display === null || display === undefined ? (
+                <span className="cell-null">NULL</span>
+              ) : (
+                display
+              )
+            }}
+            renderActions={
+              queryEditable
+                ? (_row, rowIndex) => {
+                    const record = recordFromColumns(
+                      queryColumnsRaw,
+                      visibleQueryRows[rowIndex]!,
+                    )
+                    const rowKey = keyOfPk(queryPrimaryKeys, record)
+                    return pendingDelete === rowKey ? (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => void confirmDeleteQuery(record)}
+                          disabled={saving}
+                        >
+                          <Icon name="trash" />
+                          Confirm delete
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setPendingDelete(null)}
+                          disabled={saving}
+                        >
+                          <Icon name="x" />
+                          Cancel
+                        </button>
+                      </>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setPendingDelete(rowKey)}
+                        disabled={saving}
+                      >
+                        <Icon name="trash" />
+                        Delete
+                      </button>
+                    )
+                  }
+                : undefined
+            }
           />
-          <Pager
-            page={queryInfo.page}
-            pageSize={PAGE_SIZE}
-            total={queryInfo.total}
-            onPageChange={setQueryPage}
-            itemLabel="Rows"
-            label="Query result pages"
-          />
+          {queryRowsLocal.length > 0 && (
+            <p className="insert-hint infinite-status">
+              Showing {visibleQueryRows.length} of {queryRowsLocal.length} rows
+              {visibleQueryRows.length < queryRowsLocal.length &&
+                ' — scroll to load more'}
+            </p>
+          )}
+          <div ref={sentinelRef} className="infinite-sentinel" aria-hidden="true" />
         </>
       ) : entity === '' ? (
         <p className="insert-hint">Select a table to browse its data.</p>
@@ -579,13 +880,13 @@ export function DataBrowser({
             rows={data.rows.map((row) =>
               data.columns.map((column) => row[column.name] ?? null),
             )}
-            rowKey={(_row, rowIndex) => keyOf(data, data.rows[rowIndex]!)}
+            rowKey={(_row, rowIndex) => keyOfPk(data.primaryKeys, data.rows[rowIndex]!)}
             sort={sort}
             dir={dir}
             onSort={toggleSort}
             cellClassName={({ rowIndex, column }) => {
               const row = data.rows[rowIndex]!
-              const rowKey = keyOf(data, row)
+              const rowKey = keyOfPk(data.primaryKeys, row)
               const hasStaged = Object.prototype.hasOwnProperty.call(
                 staged[rowKey]?.changes ?? {},
                 column.name,
@@ -599,12 +900,12 @@ export function DataBrowser({
                 .join(' ')
             }}
             onCellClick={({ rowIndex, column }) =>
-              startCell(data.rows[rowIndex]!, column)
+              startCell(data.rows[rowIndex]!, column, data.primaryKeys)
             }
             renderCell={({ rowIndex, column }) => {
               const row = data.rows[rowIndex]!
-              const rowKey = keyOf(data, row)
-              const rowNumber = pageStart + rowIndex + 1
+              const rowKey = keyOfPk(data.primaryKeys, row)
+              const rowNumber = rowIndex + 1
               const rowChanges = staged[rowKey]?.changes ?? {}
               const hasStaged = Object.prototype.hasOwnProperty.call(
                 rowChanges,
@@ -619,13 +920,15 @@ export function DataBrowser({
                     autoFocus
                     aria-label={`${column.name} row ${rowNumber}`}
                     value={display ?? ''}
-                    onChange={(event) => updateCell(row, column.name, event.target.value)}
+                    onChange={(event) =>
+                      updateCell(row, column.name, event.target.value, data.primaryKeys)
+                    }
                     onBlur={() => setActiveCell(null)}
                     onKeyDown={(event) => {
                       if (event.key === 'Enter') setActiveCell(null)
                       if (event.key === 'Escape') {
                         event.preventDefault()
-                        revertCell(row, column.name)
+                        revertCell(row, column.name, data.primaryKeys)
                       }
                     }}
                   />
@@ -676,7 +979,7 @@ export function DataBrowser({
             }
             renderActions={(_row, rowIndex) => {
               const row = data.rows[rowIndex]!
-              const rowKey = keyOf(data, row)
+              const rowKey = keyOfPk(data.primaryKeys, row)
               return pendingDelete === rowKey ? (
                 <>
                   <button
@@ -711,14 +1014,13 @@ export function DataBrowser({
 
           {data.rows.length === 0 && !adding && <p className="insert-hint">No rows found.</p>}
 
-          <Pager
-            page={data.page}
-            pageSize={data.pageSize}
-            total={data.total}
-            onPageChange={changePage}
-            itemLabel="Rows"
-            label="Data rows pages"
-          />
+          {data.rows.length > 0 && (
+            <p className="insert-hint infinite-status">
+              Showing {data.rows.length} of {data.total} rows
+              {data.rows.length < data.total && ' — scroll to load more'}
+            </p>
+          )}
+          <div ref={sentinelRef} className="infinite-sentinel" aria-hidden="true" />
         </>
       )}
     </section>

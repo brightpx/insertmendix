@@ -666,6 +666,9 @@ export interface ConsoleQueryResult {
   truncated?: boolean
   affected?: number
   durationMs: number
+  /** The entity the query reads from, when it resolves to one catalog table. */
+  entity?: string
+  table?: string
 }
 
 /** Runs one SQL statement; writes need the connected database's name typed. */

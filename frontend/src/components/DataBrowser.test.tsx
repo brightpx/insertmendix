@@ -61,7 +61,7 @@ describe('DataBrowser', () => {
     )
 
     expect(await screen.findByText('Ada')).toBeInTheDocument()
-    expect(screen.getByText(/1 row/)).toBeInTheDocument()
+    expect(screen.getByText(/Showing 1 of 1 rows/)).toBeInTheDocument()
 
     // Clicking the cell turns it into an input; the edit is staged, not saved yet.
     fireEvent.click(screen.getByText('Ada'))
@@ -261,10 +261,164 @@ describe('DataBrowser', () => {
     expect(screen.queryByText('BrowseName')).not.toBeInTheDocument()
     expect(screen.getByText(/Query result · 2 rows · 9 ms/)).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Download CSV' })).toBeInTheDocument()
+    // The table picker (red-boxed in the bug report) is gone in query mode.
+    expect(screen.queryByLabelText('Table')).not.toBeInTheDocument()
     // Browse-only actions are unavailable while a query result is shown.
     expect(screen.getByRole('button', { name: 'Add row' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Commit changes' })).toBeDisabled()
 
     fireEvent.click(screen.getByRole('button', { name: 'Back to browse' }))
     expect(onClearQueryResult).toHaveBeenCalledTimes(1)
+  })
+
+  it('edits a query result against the queried table and commits to that entity', async () => {
+    let committedName = 'QueryName'
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      const path = String(url)
+      const body =
+        init?.body === undefined
+          ? {}
+          : (JSON.parse(String(init.body)) as Record<string, unknown>)
+      if (path === '/api/console/table') {
+        return jsonResponse({
+          entity: 'MyModule.Customer',
+          table: 'customer',
+          columns,
+          primaryKeys: ['id'],
+        })
+      }
+      if (path === '/api/console/rows') {
+        return jsonResponse({
+          entity: 'MyModule.Customer',
+          table: 'customer',
+          columns,
+          primaryKeys: ['id'],
+          page: 1,
+          pageSize: 20,
+          total: 1,
+          rows: [{ id: '1', name: 'BrowseName' }],
+        })
+      }
+      if (path === '/api/console/commit') {
+        const updates = body.updates as { changes: { name?: string } }[]
+        committedName = updates[0]?.changes.name ?? committedName
+        return jsonResponse({ updated: 1, cells: 1 })
+      }
+      return jsonResponse({ error: `unexpected ${path}` }, 500)
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    render(
+      <DataBrowser
+        entity="MyModule.Customer"
+        entities={entities}
+        onSelectEntity={vi.fn()}
+        databaseName="mendix"
+        queryResult={{
+          kind: 'select',
+          entity: 'MyModule.Customer',
+          table: 'customer',
+          columns: ['id', 'name'],
+          rows: [['7', 'QueryName']],
+          rowCount: 1,
+          truncated: false,
+          durationMs: 9,
+        }}
+      />,
+    )
+
+    // Wait until the queried table's metadata landed (the row remounts then).
+    await waitFor(() =>
+      expect(screen.getByText('QueryName').closest('td')).toHaveClass('is-editable'),
+    )
+    expect(screen.getByText('QueryName')).toBeInTheDocument()
+    expect(screen.queryByLabelText('Table')).not.toBeInTheDocument()
+    expect(screen.getByText(/MyModule\.Customer · table customer/)).toBeInTheDocument()
+
+    fireEvent.click(screen.getByText('QueryName'))
+    const input = screen.getByLabelText('name row 1')
+    fireEvent.change(input, { target: { value: 'QueryName2' } })
+    expect(screen.getByText(/1 unsaved cell change/)).toBeInTheDocument()
+    expect(committedName).toBe('QueryName')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Commit changes' }))
+    expect(
+      await screen.findByText('Committed 1 cell change across 1 row.'),
+    ).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByText('QueryName2')).toBeInTheDocument())
+    const commitCall = fetchMock.mock.calls.find(([url]) => String(url) === '/api/console/commit')
+    expect(JSON.parse(String((commitCall![1] as RequestInit).body))).toEqual({
+      entity: 'MyModule.Customer',
+      updates: [{ key: { id: '7' }, changes: { name: 'QueryName2' } }],
+    })
+  })
+
+  it('loads 20 rows first and appends the next batch when the sentinel is seen', async () => {
+    const allRows = Array.from({ length: 45 }, (_, index) => ({
+      id: String(index + 1),
+      name: `r${index}`,
+    }))
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      if (String(url) !== '/api/console/rows') {
+        return jsonResponse({ error: `unexpected ${String(url)}` }, 500)
+      }
+      const body = JSON.parse(String(init?.body)) as { page: number; pageSize: number }
+      const start = (body.page - 1) * body.pageSize
+      return jsonResponse({
+        entity: 'MyModule.Customer',
+        table: 'customer',
+        columns,
+        primaryKeys: ['id'],
+        page: body.page,
+        pageSize: body.pageSize,
+        total: allRows.length,
+        rows: allRows.slice(start, start + body.pageSize),
+      })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    let trigger: (() => void) | undefined
+    class MockIntersectionObserver {
+      private callback: IntersectionObserverCallback
+      constructor(callback: IntersectionObserverCallback) {
+        this.callback = callback
+      }
+      observe() {
+        trigger = () =>
+          this.callback(
+            [{ isIntersecting: true } as IntersectionObserverEntry],
+            this as unknown as IntersectionObserver,
+          )
+      }
+      disconnect() {}
+      unobserve() {}
+    }
+    vi.stubGlobal('IntersectionObserver', MockIntersectionObserver)
+
+    render(
+      <DataBrowser
+        entity="MyModule.Customer"
+        entities={entities}
+        onSelectEntity={vi.fn()}
+        databaseName="mendix"
+      />,
+    )
+
+    expect(await screen.findByText('r19')).toBeInTheDocument()
+    expect(screen.queryByText('r20')).not.toBeInTheDocument()
+    expect(screen.getByText(/Showing 20 of 45 rows/)).toBeInTheDocument()
+    const firstBody = JSON.parse(
+      String((fetchMock.mock.calls[0]![1] as RequestInit).body),
+    ) as { page: number; pageSize: number }
+    expect(firstBody).toEqual(expect.objectContaining({ page: 1, pageSize: 20 }))
+
+    trigger?.()
+    expect(await screen.findByText('r39')).toBeInTheDocument()
+    expect(screen.queryByText('r40')).not.toBeInTheDocument()
+    expect(screen.getByText(/Showing 40 of 45 rows/)).toBeInTheDocument()
+
+    trigger?.()
+    expect(await screen.findByText('r44')).toBeInTheDocument()
+    expect(screen.getByText(/Showing 45 of 45 rows/)).toBeInTheDocument()
   })
 })

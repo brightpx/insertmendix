@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { computeSqlSuggestions } from '../sqlSuggestions'
+import { computeSqlSuggestions, resolveQueryEntity } from '../sqlSuggestions'
 import { SqlConsole } from './SqlConsole'
 
 const entities = [
@@ -39,6 +39,16 @@ describe('computeSqlSuggestions', () => {
     const customer = result?.options.find((option) => option.label === 'cc$customer')
     expect(customer?.boost).toBe(100)
     expect(result?.options[0]?.label).toMatch(/^cc\$/)
+  })
+
+  it('resolves the queried entity a SELECT reads from', () => {
+    expect(
+      resolveQueryEntity('SELECT * FROM cc$customer', entities)?.entityName,
+    ).toBe('CC.Customer')
+    expect(
+      resolveQueryEntity('SELECT * FROM dbo.[cc$customer] c', entities)?.tableName,
+    ).toBe('cc$customer')
+    expect(resolveQueryEntity('SELECT 1', entities)).toBeUndefined()
   })
 
   it('suggests columns of the mentioned table in the SELECT list', () => {
