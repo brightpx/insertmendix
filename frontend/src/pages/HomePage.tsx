@@ -102,9 +102,9 @@ function loadLegacyConnections(): SavedConnection[] {
 type Workspace = 'insert' | 'data'
 
 export function HomePage() {
-  const [workspace, setWorkspace] = useState<Workspace>('insert')
+  const [workspace, setWorkspace] = useState<Workspace>('data')
   const [databaseName, setDatabaseName] = useState('')
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(true)
   const [dbMenuOpen, setDbMenuOpen] = useState(false)
   const [dialect, setDialect] = useState<Dialect | undefined>(undefined)
   // A SELECT result from the SQL Console, displayed in the Data Browser grid.
@@ -273,55 +273,71 @@ export function HomePage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [databaseName])
 
-  // After a refresh, put the remembered connection back: reuse the same
+  // Default connection on load: the last used connection. Reuse the same
   // backend session (its id survives in sessionStorage) when it is still
-  // open, otherwise reconnect from the saved connections file.
+  // open, otherwise reconnect from the saved connections file. When no
+  // last-used name was recorded for this origin, fall back to the most
+  // recently saved connection. Failures retry a few times (backend may
+  // still be starting) instead of staying disconnected for good.
   useEffect(() => {
     if (!connectionsLoaded || restoreAttempted.current) return
-    const lastName = restoreTarget
-    if (lastName === '') {
+    const targetName =
+      restoreTarget !== '' ? restoreTarget : (savedConnections.at(-1)?.name ?? '')
+    if (targetName === '') {
+      restoreAttempted.current = true
+      return
+    }
+    const entry = savedConnections.find((saved) => saved.name === targetName)
+    if (entry === undefined) {
       restoreAttempted.current = true
       return
     }
     let cancelled = false
+    let timer: ReturnType<typeof setTimeout> | undefined
+    let attempts = 0
     const restore = async () => {
+      attempts += 1
       try {
-        const entry = savedConnections.find((saved) => saved.name === lastName)
         const status = await getSessionStatus()
         if (cancelled) return
-        const database = status.database ?? entry?.value.database ?? ''
+        const database = status.database ?? entry.value.database
         if (status.connected && database !== '') {
           const loaded = await getEntities()
           if (cancelled) return
           setDatabaseName(database)
-          if (entry !== undefined) setDialect(entry.value.dialect)
-          setActiveConnectionName(entry?.name ?? lastName)
+          setDialect(entry.value.dialect)
+          setActiveConnectionName(entry.name)
+          writeLastConnection(entry.name)
           setEntities(loaded)
           setConnectionOpen(false)
           const first = loaded.find((entity) => !entity.specialization)
           if (first !== undefined) handleEntitySelected(first.entityName)
+          restoreAttempted.current = true
           return
         }
-        if (entry !== undefined) {
-          const request = toConnectionRequest(entry.value)
-          const loaded = await connect(request)
-          if (cancelled) return
-          handleConnected(request, entry.name)
-          setEntities(loaded)
-          const first = loaded.find((entity) => !entity.specialization)
-          if (first !== undefined) handleEntitySelected(first.entityName)
-        }
+        const request = toConnectionRequest(entry.value)
+        const loaded = await connect(request)
+        if (cancelled) return
+        handleConnected(request, entry.name)
+        setEntities(loaded)
+        const first = loaded.find((entity) => !entity.specialization)
+        if (first !== undefined) handleEntitySelected(first.entityName)
+        restoreAttempted.current = true
       } catch {
-        // Could not restore: stay disconnected; Connect now still works.
-      } finally {
-        if (!cancelled) restoreAttempted.current = true
+        if (!cancelled && attempts < 4) {
+          timer = setTimeout(() => void restore(), 1200 * attempts)
+        } else if (!cancelled) {
+          // Could not restore: stay disconnected; Connect now still works.
+          restoreAttempted.current = true
+        }
       }
     }
     void restore()
     return () => {
       cancelled = true
+      if (timer !== undefined) clearTimeout(timer)
     }
-    // Runs once, when the saved connections list first finishes loading.
+    // Runs once the saved connections list first finishes loading.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [connectionsLoaded, savedConnections, restoreTarget])
 
@@ -548,7 +564,7 @@ export function HomePage() {
             onSelectEntity={handleEntitySelected}
           />
         </div>
-        <main className="home-page">
+        <main className={`home-page${workspace === 'data' ? ' workspace-data' : ''}`}>
           <ConnectionPanel
             onConnected={handleConnected}
             onEntitySelected={handleEntitySelected}

@@ -1942,3 +1942,44 @@ textarea:focus {
   max-height: 320px;
   overflow: auto;
 }
+
+/* Wide workspace: full-bleed layout; the Data Browser workspace fills the
+   viewport height (editor on top, framed grid scrolling internally). */
+.app-topbar {
+  max-width: none;
+}
+
+.home-layout {
+  max-width: none;
+  align-items: stretch;
+}
+
+.home-page.workspace-data {
+  display: flex;
+  flex-direction: column;
+  height: calc(100svh - 104px);
+  min-height: 540px;
+  min-width: 0;
+  padding-bottom: 1rem;
+}
+
+.workspace-data .sql-console {
+  flex: 0 0 auto;
+}
+
+.workspace-data .sql-editor-host .cm-content {
+  min-height: 120px;
+}
+
+.workspace-data .data-browser {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.workspace-data .data-browser .table-scroll-framed {
+  flex: 1;
+  min-height: 220px;
+  max-height: none;
+}

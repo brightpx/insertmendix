@@ -76,6 +76,11 @@ const orderDetail = {
   objectSequence: '7',
 }
 
+/** The app now opens on the Data Browser tab; tests for the Insert tab navigate there. */
+function goToInsert() {
+  fireEvent.click(screen.getByRole('button', { name: 'Insert' }))
+}
+
 function openConnectionForm() {
   fireEvent.click(screen.getByRole('button', { name: 'Add connection' }))
 }
@@ -113,6 +118,7 @@ describe('HomePage', () => {
     openConnectionForm()
     fillConnectionForm()
     fireEvent.click(screen.getByRole('button', { name: 'Connect' }))
+    goToInsert()
 
     // The first entity is selected and its detail loaded into the rows editor.
     expect(await screen.findByRole('columnheader', { name: 'Name' })).toBeInTheDocument()
@@ -140,6 +146,7 @@ describe('HomePage', () => {
     openConnectionForm()
     fillConnectionForm()
     fireEvent.click(screen.getByRole('button', { name: 'Connect' }))
+    goToInsert()
 
     await screen.findByRole('columnheader', { name: 'Name' })
     fireEvent.click(screen.getByRole('button', { name: 'Add row' }))
@@ -162,6 +169,7 @@ describe('HomePage', () => {
     openConnectionForm()
     fillConnectionForm()
     fireEvent.click(screen.getByRole('button', { name: 'Connect' }))
+    goToInsert()
     await screen.findByRole('columnheader', { name: 'Name' })
     fireEvent.click(screen.getByRole('button', { name: 'Add row' }))
     expect(screen.getByLabelText('Name row 1')).toBeInTheDocument()
@@ -170,6 +178,7 @@ describe('HomePage', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Add connection' }))
     fillConnectionForm()
     fireEvent.click(screen.getByRole('button', { name: 'Connect' }))
+    goToInsert()
 
     expect(screen.queryByLabelText('Name row 1')).not.toBeInTheDocument()
     expect(await screen.findByRole('columnheader', { name: 'Name' })).toBeInTheDocument()
@@ -188,6 +197,7 @@ describe('HomePage', () => {
 
     fillConnectionForm()
     fireEvent.click(screen.getByRole('button', { name: 'Connect' }))
+    goToInsert()
 
     await screen.findByRole('columnheader', { name: 'Name' })
     expect(screen.queryByRole('heading', { name: 'Add connection' })).not.toBeInTheDocument()
@@ -208,6 +218,7 @@ describe('HomePage', () => {
     openConnectionForm()
     fillConnectionForm()
     fireEvent.click(screen.getByRole('button', { name: 'Connect' }))
+    goToInsert()
 
     await screen.findByRole('columnheader', { name: 'Name' })
     // Saved under the database name when no name was typed, and marked connected.
@@ -233,6 +244,7 @@ describe('HomePage', () => {
     openConnectionForm()
     fillConnectionForm()
     fireEvent.click(screen.getByRole('button', { name: 'Connect' }))
+    goToInsert()
     await screen.findByRole('columnheader', { name: 'Name' })
 
     fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
@@ -242,6 +254,7 @@ describe('HomePage', () => {
 
     fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'prod' } })
     fireEvent.click(screen.getByRole('button', { name: 'Connect' }))
+    goToInsert()
 
     await screen.findByRole('columnheader', { name: 'Name' })
     await waitFor(() =>
@@ -279,6 +292,7 @@ describe('HomePage', () => {
     openConnectionForm()
     fillConnectionForm()
     fireEvent.click(screen.getByRole('button', { name: 'Connect' }))
+    goToInsert()
     await screen.findByRole('columnheader', { name: 'Name' })
 
     // Every table is listed in the sidebar; the selected one is marked.
@@ -308,6 +322,7 @@ describe('HomePage', () => {
     openConnectionForm()
     fillConnectionForm()
     fireEvent.click(screen.getByRole('button', { name: 'Connect' }))
+    goToInsert()
     await screen.findByRole('columnheader', { name: 'Name' })
     expect(screen.getByText('Connected')).toBeInTheDocument()
 
@@ -352,7 +367,7 @@ describe('HomePage', () => {
     openConnectionForm()
     fillConnectionForm()
     fireEvent.click(screen.getByRole('button', { name: 'Connect' }))
-    await screen.findByRole('columnheader', { name: 'Name' })
+    await screen.findByText('Connected')
     await waitFor(() =>
       expect(storedConnections().map((entry) => entry.name)).toEqual(['mendix']),
     )
@@ -363,7 +378,10 @@ describe('HomePage', () => {
     render(<HomePage />)
     expect(await screen.findByText('Connected')).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: 'Add connection' })).not.toBeInTheDocument()
-    expect(await screen.findByRole('columnheader', { name: 'Name' })).toBeInTheDocument()
+    goToInsert()
+    expect(
+      await screen.findByRole('columnheader', { name: 'Name' }, { timeout: 3000 }),
+    ).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /MyModule\.Customer/ })).toHaveAttribute(
       'aria-pressed',
       'true',
@@ -400,11 +418,47 @@ describe('HomePage', () => {
     render(<HomePage />)
 
     expect(await screen.findByText('Connected')).toBeInTheDocument()
+    goToInsert()
     expect(await screen.findByRole('columnheader', { name: 'Name' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /MyModule\.Customer/ })).toHaveAttribute(
       'aria-pressed',
       'true',
     )
+  })
+
+  it('defaults to the most recently saved connection when none was last used here', async () => {
+    const entry = (name: string, database: string) => ({
+      name,
+      value: {
+        dialect: 'sqlserver',
+        host: 'localhost',
+        port: '1433',
+        database,
+        user: 'sa',
+        password: 'secret',
+        schema: '',
+      },
+    })
+    backendConnections = [entry('firstdb', 'firstdb'), entry('mxloan', 'mendix')]
+    const connectBodies: { database?: string }[] = []
+    let sessionAlive = false
+    mockFetch({
+      '/api/session': () =>
+        sessionAlive ? { connected: true, database: 'mendix' } : { connected: false },
+      '/api/connect': (body) => {
+        connectBodies.push(body as { database?: string })
+        sessionAlive = true
+        return { ok: true, entities: [customer] }
+      },
+      '/api/entities/MyModule.Customer': () => customerDetail,
+      '/api/entities': () => [customer],
+    })
+    const { container } = render(<HomePage />)
+
+    expect(await screen.findByText('Connected')).toBeInTheDocument()
+    await waitFor(() => expect(connectBodies.map((body) => body.database)).toEqual(['mendix']))
+    expect(container.querySelector('.current-db-chip')?.textContent).toContain('mendix')
+    expect(localStorage.getItem('insertmendix.activeConnection.v1')).toBe('mxloan')
   })
 
   it('migrates connections from old localStorage into the backend file', async () => {
@@ -435,22 +489,23 @@ describe('HomePage', () => {
     expect(await screen.findByRole('button', { name: 'Connect now' })).toBeInTheDocument()
   })
 
-  it('switches between the Insert and Data Browser/SQL Console menus', () => {
+  it('opens on the Data Browser tab by default and switches between the menus', () => {
     mockFetch({})
     render(<HomePage />)
 
-    expect(screen.getByRole('heading', { name: 'insertmendix' })).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'SQL Console' })).not.toBeInTheDocument()
-
-    fireEvent.click(screen.getByRole('button', { name: 'Data Browser' }))
+    // Default tab at load: Data Browser, with the SQL Console on the same page.
     expect(screen.getByRole('heading', { name: 'Data Browser' })).toBeInTheDocument()
-    // The SQL Console lives on the same page, above the browser grid.
     expect(screen.getByRole('heading', { name: 'SQL Console' })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'insertmendix' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'SQL Console' })).not.toBeInTheDocument()
     expect(screen.getAllByText('Connect to a database first.')).toHaveLength(2)
 
     fireEvent.click(screen.getByRole('button', { name: 'Insert' }))
     expect(screen.getByRole('heading', { name: 'insertmendix' })).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: 'SQL Console' })).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Data Browser' }))
+    expect(screen.getByRole('heading', { name: 'SQL Console' })).toBeInTheDocument()
   })
 
   it('collapses the sidebar and shows the current database in the topbar', async () => {
@@ -462,16 +517,27 @@ describe('HomePage', () => {
 
     const chip = () => container.querySelector('.current-db-chip')
     expect(chip()?.textContent).toContain('Not connected')
-    expect(screen.getByRole('button', { name: 'Collapse sidebar' })).toHaveAttribute(
+    // The sidebar starts collapsed by default.
+    expect(screen.getByRole('button', { name: 'Expand sidebar' })).toHaveAttribute(
       'aria-expanded',
-      'true',
+      'false',
     )
+    expect(container.querySelector('.sidebar-collapsed .sidebar')).not.toBeNull()
 
     openConnectionForm()
     fillConnectionForm()
     fireEvent.click(screen.getByRole('button', { name: 'Connect' }))
+    goToInsert()
     await screen.findByRole('columnheader', { name: 'Name' })
     expect(chip()?.textContent).toContain('mendix')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Expand sidebar' }))
+    expect(screen.getByRole('button', { name: 'Collapse sidebar' })).toHaveAttribute(
+      'aria-expanded',
+      'true',
+    )
+    expect(container.querySelector('.sidebar-open .sidebar')).not.toBeNull()
+    expect(container.querySelector('.sidebar-collapsed')).toBeNull()
 
     fireEvent.click(screen.getByRole('button', { name: 'Collapse sidebar' }))
     expect(screen.getByRole('button', { name: 'Expand sidebar' })).toHaveAttribute(
@@ -481,10 +547,6 @@ describe('HomePage', () => {
     expect(container.querySelector('.sidebar-collapsed .sidebar')).not.toBeNull()
     // The current database stays visible in the topbar while collapsed.
     expect(chip()?.textContent).toContain('mendix')
-
-    fireEvent.click(screen.getByRole('button', { name: 'Expand sidebar' }))
-    expect(container.querySelector('.sidebar-open .sidebar')).not.toBeNull()
-    expect(container.querySelector('.sidebar-collapsed')).toBeNull()
   })
 
   it('lets the topbar database chip open a menu to pick another saved database', async () => {
@@ -516,7 +578,9 @@ describe('HomePage', () => {
     expect(option).toHaveTextContent('SQL Server · db2:1433 · otherdb')
 
     fireEvent.click(option)
-    await screen.findByRole('columnheader', { name: 'Name' })
+    await screen.findByText('Connected')
+    goToInsert()
+    await screen.findByRole('columnheader', { name: 'Name' }, { timeout: 3000 })
     expect(chipButton().textContent).toContain('otherdb')
     expect(screen.queryByRole('listbox')).not.toBeInTheDocument()
 
